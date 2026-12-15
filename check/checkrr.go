@@ -546,8 +546,8 @@ func (c *Checkrr) checkFile(path string) {
 
 			args := []string{
 				"-v", "error",
-				"-i", path,
 				"-hwaccel", "auto",
+				"-i", path,
 				"-t", fmt.Sprintf("%d", c.ffMpegQuickSeconds),
 				"-f", "null", "-",
 			}
@@ -576,8 +576,8 @@ func (c *Checkrr) checkFile(path string) {
 
 			args := []string{
 				"-v", "error",
-				"-i", path,
 				"-hwaccel", "auto",
+				"-i", path,
 				"-f", "null", "-",
 			}
 			c.Logger.WithFields(log.Fields{"FFMPEG-Full": true}).Debug("Running FFmpeg, Full")
