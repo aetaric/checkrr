@@ -593,6 +593,7 @@ func (c *Checkrr) checkFile(path string) {
 			// ffmpeg returns stderr lines when corrupt (because -v error)
 			if strings.TrimSpace(out) != "" {
 				c.deleteFile(path, out)
+				return
 			}
 		}
 
@@ -621,6 +622,7 @@ func (c *Checkrr) checkFile(path string) {
 			// ffmpeg returns stderr lines when corrupt (because -v error)
 			if strings.TrimSpace(out) != "" {
 				c.deleteFile(path, out)
+				return
 			}
 		}
 
