@@ -58,13 +58,13 @@ export default function Stats() {
           label.push(data[obj].Timestamp)
           for (var k in d) {
               switch(k) {
-                  case "sonarrSubmission":
+                  case "sonarrSubmissions":
                       sortedData.sonarrSubmissions.push(d[k])
                       break;
                   case "radarrSubmissions":
                       sortedData.radarrSubmissions.push(d[k])
                       break;
-                  case "lidarSubmissions":
+                  case "lidarrSubmissions":
                       sortedData.lidarrSubmissions.push(d[k])
                       break;
                   case "filesChecked":

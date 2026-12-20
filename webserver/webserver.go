@@ -288,6 +288,10 @@ func getHistoricalStats(ctx *gin.Context) {
 		b := tx.Bucket([]byte("Checkrr-stats"))
 		c := b.Cursor()
 		for k, v := c.First(); k != nil; k, v = c.Next() {
+			// skip the live stats entry; only timestamped run entries belong in history
+			if string(k) == "current-stats" {
+				continue
+			}
 			s := Stats{}
 			err := json.Unmarshal(v, &s)
 			if err != nil {
