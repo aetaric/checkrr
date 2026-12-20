@@ -150,6 +150,10 @@ other = "File '{{.Path}}' is an image or subtitle file, skipping..."
 description = "Debug Logging: prints the path and detected content type"
 other = "File '{{.Path}}' is of type '{{.Content}}'"
 
+[CheckFFProbeFallback]
+description = "File type was not recognized by its signature, but ffprobe found media streams"
+other = "File '{{.Path}}' was not recognized by its signature, but ffprobe found {{.Type}} streams; checking it as {{.Type}}"
+
 [CheckNotRecognized]
 description = "File is not any known type based on MIME, magic number, or FFProbe data"
 other = "File '{{.Path}}' is not a recognized file type"

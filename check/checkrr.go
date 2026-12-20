@@ -118,12 +118,7 @@ func (c *Checkrr) Run() {
 		}
 	}
 
-	// I'm tired of waiting for filetype to support this. We'll force it by adding to the matchers on the fly.
-	// TODO: if h2non/filetype#120 ever gets completed, remove this logic
-	ts := filetype.AddType("ts", "MPEG-TS")
-	m2ts := filetype.AddType("m2ts", "MPEG-TS")
-	matchers.Video[ts] = mpegtsMatcher
-	matchers.Video[m2ts] = mpegtsMatcher
+	registerMatchers()
 
 	c.Stats.Start()
 
@@ -371,7 +366,13 @@ func (c *Checkrr) checkFile(path string) {
 	}
 
 	buf := make([]byte, 33000)
-	_, err = f.Read(buf)
+	n, err := io.ReadFull(f, buf)
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		// file is smaller than buf; that's fine
+		err = nil
+	}
+	// only look at bytes actually read, not zero padding past the end of small files
+	buf = buf[:n]
 	closeErr := f.Close()
 	if err != nil {
 		message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
@@ -398,8 +399,34 @@ func (c *Checkrr) checkFile(path string) {
 	var detectedFileType string
 	var formatLong string
 
-	if filetype.IsVideo(buf) || filetype.IsAudio(buf) {
-		if filetype.IsAudio(buf) {
+	mediaType := ""
+	if filetype.IsAudio(buf) {
+		mediaType = "Audio"
+	} else if filetype.IsVideo(buf) {
+		mediaType = "Video"
+	}
+	isOther := mediaType == "" && (filetype.IsImage(buf) || filetype.IsDocument(buf) || http.DetectContentType(buf) == "text/plain; charset=utf-8")
+
+	// Signature detection can miss valid media (see #107). Before treating a file as
+	// unknown (which deletes it), ask ffprobe whether it actually holds audio or video.
+	if mediaType == "" && !isOther && c.ffProbe {
+		mediaType = probeMediaType(ctx, path)
+		if mediaType != "" {
+			message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+				MessageID: "CheckFFProbeFallback",
+				TemplateData: map[string]interface{}{
+					"Path": path,
+					"Type": mediaType,
+				},
+			})
+			c.Logger.WithFields(log.Fields{"FFProbe": true, "Type": mediaType}).Info(message)
+		}
+	}
+
+	// isOther is never stale here. ffprobe only runs when isOther is false, so if ffprobe
+	// found media isOther is still false (and mediaType gets checked first anyway)
+	if mediaType != "" {
+		if mediaType == "Audio" {
 			c.Stats.AudioFiles++
 			c.Stats.Write("AudioFiles", c.Stats.AudioFiles)
 			detectedFileType = "Audio"
@@ -625,7 +652,7 @@ func (c *Checkrr) checkFile(path string) {
 		}
 
 		return
-	} else if filetype.IsImage(buf) || filetype.IsDocument(buf) || http.DetectContentType(buf) == "text/plain; charset=utf-8" {
+	} else if isOther {
 		message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 			MessageID: "CheckInvalidFile",
 			TemplateData: map[string]interface{}{
@@ -807,6 +834,19 @@ type BadFile struct {
 	Service   string `json:"service"`
 	Date      int64  `json:"date"`
 	Reason    string `json:"reason"`
+}
+
+// registerMatchers adds checkrr's own matchers to filetype.
+func registerMatchers() {
+	// I'm tired of waiting for filetype to support this. We'll force it by adding to the matchers on the fly.
+	// TODO: if h2non/filetype#120 ever gets completed, remove this logic
+	ts := filetype.AddType("ts", "MPEG-TS")
+	m2ts := filetype.AddType("m2ts", "MPEG-TS")
+	matchers.Video[ts] = mpegtsMatcher
+	matchers.Video[m2ts] = mpegtsMatcher
+	// filetype's mov matcher only accepts a few fixed header layouts; see quicktimeMatcher
+	qt := filetype.AddType("qt", "video/quicktime")
+	matchers.Video[qt] = quicktimeMatcher
 }
 
 // TODO: if h2non/filetype#120 ever gets completed, remove this logic
