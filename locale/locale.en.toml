@@ -310,6 +310,10 @@ other = "An error occurred sending to Ntfy: {{.Error}}"
 description = "SMTP port is bad"
 other = "SMTP port is not an integer"
 
+[NotificationsSMTPConnectError]
+description = "Email client failed to connect to SMTP server"
+other = "Unable to connect to SMTP server: {{.Error}}"
+
 [NotificationsSMTPConnected]
 description = "Email client connected to SMTP server"
 other = "connected to SMTP"

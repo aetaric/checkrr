@@ -178,6 +178,7 @@ notifications:
     host: ""
     port: 25
     auth:
+      user: ""
       pass: ""
       enabled: false
     starttls: false

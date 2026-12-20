@@ -42,7 +42,7 @@ func (s *SMTPNotifs) FromConfig(config koanf.Koanf) {
 	s.pass = authconfig.String("pass")
 	s.authEnabled = authconfig.Bool("enabled")
 	s.starttls = config.Bool("starttls")
-	s.ssl = config.Bool("starttls")
+	s.ssl = config.Bool("ssl")
 	s.AllowedNotifs = config.Strings("notificationtypes")
 }
 
@@ -81,9 +81,13 @@ func (s *SMTPNotifs) Connect() bool {
 		smtpClient, err := server.Connect()
 		if err != nil {
 			message := s.Localizer.MustLocalize(&i18n.LocalizeConfig{
-				MessageID: "NotificationsSMTPPort",
+				MessageID: "NotificationsSMTPConnectError",
+				TemplateData: map[string]interface{}{
+					"Error": err.Error(),
+				},
 			})
 			s.Log.WithFields(log.Fields{"Startup": true, "SMTP Connected": false}).Warn(message)
+			return false
 		}
 
 		s.client = smtpClient
@@ -117,17 +121,25 @@ func (s SMTPNotifs) Notify(title string, description string, notifType string, p
 			s.Log.Error(email.Error)
 		}
 
+		if s.client == nil {
+			message := s.Localizer.MustLocalize(&i18n.LocalizeConfig{
+				MessageID: "NotificationsSMTPErrorSend",
+			})
+			s.Log.WithFields(log.Fields{"Notifications": "SMTP"}).Warn(message)
+			return false
+		}
+
 		err := email.Send(s.client)
 		if err != nil {
 			message := s.Localizer.MustLocalize(&i18n.LocalizeConfig{
 				MessageID: "NotificationsSMTPErrorSend",
 			})
-			s.Log.WithFields(log.Fields{"Notifications": "SMTP"}).Warn(message)
+			s.Log.WithFields(log.Fields{"Notifications": "SMTP"}).Warnf("%s: %v", message, err)
 		} else {
 			message := s.Localizer.MustLocalize(&i18n.LocalizeConfig{
 				MessageID: "NotificationsSMTPSent",
 			})
-			s.Log.WithFields(log.Fields{"Notifications": "SMTP"}).Warn(message)
+			s.Log.WithFields(log.Fields{"Notifications": "SMTP"}).Info(message)
 		}
 
 		return true
