@@ -67,7 +67,7 @@ func (d DiscordWebhook) Notify(title string, description string, notifType strin
 			}
 		}
 		if allowed {
-			embed := discord.NewEmbedBuilder().SetDescriptionf(description).SetTitlef(title).Build()
+			embed := discord.NewEmbedBuilder().SetDescription(description).SetTitle(title).Build()
 			client := *d.Client
 			_, err := client.CreateEmbeds([]discord.Embed{embed})
 			return err == nil
