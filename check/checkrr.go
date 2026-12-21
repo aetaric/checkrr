@@ -28,7 +28,6 @@ import (
 	"github.com/h2non/filetype"
 	"github.com/h2non/filetype/matchers"
 	"github.com/kalafut/imohash"
-	"github.com/sirupsen/logrus"
 	log "github.com/sirupsen/logrus"
 	bolt "go.etcd.io/bbolt"
 	"gopkg.in/vansante/go-ffprobe.v2"
@@ -40,7 +39,7 @@ var (
 	// Note: We do not accept auto here, as we need to set a proper
 	// hwaccel_output_format and there is no auto.
 	acceptedFFmpegHwaccel = []string{
-		"none", "amf", "opencl", "vaapi", "vdpau", "vulkan",
+		"none", "amf", "opencl", "vaapi", "vdpau", "vulkan", "cuda", "qsv",
 	}
 )
 
@@ -853,11 +852,11 @@ func (c *Checkrr) validateFFmpegDevice() {
 	info, err := os.Stat(c.ffMpegHwaccelDevice)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			c.Logger.WithFields(logrus.Fields{
+			c.Logger.WithFields(log.Fields{
 				"ffmpeg-hwaccel-device": c.ffMpegHwaccelDevice,
 			}).Warn("could not find ffmpeg-hwaccel-device, falling back to ffmpeg-hwaccel=none")
 		} else {
-			c.Logger.WithFields(logrus.Fields{
+			c.Logger.WithFields(log.Fields{
 				"ffmpeg-hwaccel-device": c.ffMpegHwaccelDevice,
 			}).Warn("could not stat ffmpeg-hwaccel-device, falling back to ffmpeg-hwaccel=none")
 		}
