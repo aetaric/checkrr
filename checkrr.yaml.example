@@ -59,6 +59,7 @@ arr:
     baseurl: /
     port: 7878
     ssl: false
+    blocklist: false # mark the release as failed in the arr so the same bad release is not grabbed again
     mappings: # maps directories between docker and arr services
       "/mnt/user/Movies/": "/Movies/" # what radarr sees: what checkrr sees
   radarr-4k:
@@ -69,6 +70,7 @@ arr:
     baseurl: /
     port: 7979
     ssl: true
+    blocklist: true
     mappings:
       "/mnt/user/Movies-4k/": "/Movies-4k/"
   sonarr:
@@ -79,6 +81,7 @@ arr:
     baseurl: /
     port: 8989
     ssl: false
+    blocklist: false
     mappings:
       "/mnt/user/tv/": "/tv/"
   anime:
@@ -89,6 +92,7 @@ arr:
     baseurl: /
     port: 8888
     ssl: false
+    blocklist: false
     mappings:
       "/mnt/user/anime/": "/anime/"
   lidarr:
@@ -99,6 +103,7 @@ arr:
     baseurl: /
     port: 8686
     ssl: false
+    blocklist: false
     mappings:
       "/mnt/user/Music/": "/Music"
 notifications:

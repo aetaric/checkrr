@@ -196,7 +196,19 @@ other = "New path: {{.Path}}"
 
 [ArrErrorDeleting]
 description = "Error deleting file in arr service"
-other = "Error deleting {{.Type}} file {{.FileID}}: {{.Error}}"
+other = "Error deleting {{.Type}} file {{.ID}}: {{.Error}}"
+
+[ArrBlocklisted]
+description = "Release that produced a bad file was marked as failed (blocklisted) in the arr service"
+other = "Blocklisted '{{.Release}}' in {{.Service}} so it won't be grabbed again"
+
+[ArrBlocklistNoGrab]
+description = "Could not find the download that produced a bad file, so nothing was blocklisted"
+other = "Could not find the download for {{.Path}} in {{.Service}} history (imported from disk or history was cleared). Nothing was blocklisted"
+
+[ArrBlocklistError]
+description = "Error marking a release as failed in the arr service"
+other = "Unable to blocklist release in {{.Service}}: {{.Error}}"
 
 [ArrDebugCheckingPaths]
 description = "Debug, checking service paths"

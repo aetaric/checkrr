@@ -1,7 +1,10 @@
 package connections
 
 import (
+	"context"
 	"fmt"
+	"net/url"
+	"path"
 	"strings"
 
 	"github.com/aetaric/checkrr/logging"
@@ -21,6 +24,7 @@ type Lidarr struct {
 	Port      int
 	BaseURL   string
 	SSL       bool
+	Blocklist bool
 	pathMaps  map[string]string
 	Log       *logging.Log
 	Localizer *i18n.Localizer
@@ -35,6 +39,7 @@ func (l *Lidarr) FromConfig(conf *koanf.Koanf) {
 		l.BaseURL = conf.String("baseurl")
 		l.pathMaps = conf.StringMap("mappings")
 		l.SSL = conf.Bool("ssl")
+		l.Blocklist = conf.Bool("blocklist")
 		l.Log.Debugf("Lidarr Path Maps: %v", l.pathMaps)
 	} else {
 		l.Process = false
@@ -61,53 +66,139 @@ func (l *Lidarr) MatchPath(path string) bool {
 }
 
 func (l *Lidarr) RemoveFile(path string) bool {
-	var albumID int64
-	var artistID int64
-	var trackID int64
-	var albumPath string
+	arrPath := l.translatePath(path)
 
+	// use the longest matching artist path so "/Music/Air" doesn't win over "/Music/Air Supply"
+	var artistID int64
+	var artistPath string
 	artists, _ := l.server.GetArtist("")
 	for _, artist := range artists {
-		if strings.Contains(l.translatePath(path), artist.Path) {
+		if strings.Contains(arrPath, artist.Path) && len(artist.Path) > len(artistPath) {
 			artistID = artist.ID
+			artistPath = artist.Path
 		}
 	}
-
-	albums, _ := l.server.GetAlbum("")
-	for _, album := range albums {
-		if strings.Contains(l.translatePath(path), album.Artist.Path) {
-			albumID = album.ID
-			albumPath = album.Artist.Path
-		}
+	if artistID == 0 {
+		return false
 	}
 
-	trackFiles, _ := l.server.GetTrackFilesForAlbum(albumID)
-	for _, trackFile := range trackFiles {
-		if trackFile.Path == l.translatePath(path) {
-			trackID = trackFile.ID
+	// look the file up across the whole artist. the track file tells us which album it's on
+	var trackFile *lidarr.TrackFile
+	trackFiles, _ := l.server.GetTrackFilesForArtist(artistID)
+	for _, tf := range trackFiles {
+		if tf != nil && tf.Path == arrPath {
+			trackFile = tf
+			break
 		}
 	}
-
-	if trackID != 0 {
-		err := l.server.DeleteTrackFile(trackID)
-		if err != nil {
-			message := l.Localizer.MustLocalize(&i18n.LocalizeConfig{
-				MessageID: "ArrErrorDeleting",
-				TemplateData: map[string]interface{}{
-					"Type":  "track",
-					"ID":    trackID,
-					"Error": err.Error(),
-				},
-			})
-			l.Log.Error(message)
-			return false
-		}
-		l.server.SendCommand(&lidarr.CommandRequest{Name: "RescanFolder", Folders: []string{albumPath}})
-		l.server.SendCommand(&lidarr.CommandRequest{Name: "RefreshArtist", ArtistID: artistID})
-
-		return true
+	if trackFile == nil {
+		return false
 	}
-	return false
+
+	if l.Blocklist {
+		l.blocklistFile(artistID, trackFile.AlbumID, trackFile.ID, arrPath)
+	}
+
+	err := l.server.DeleteTrackFile(trackFile.ID)
+	if err != nil {
+		message := l.Localizer.MustLocalize(&i18n.LocalizeConfig{
+			MessageID: "ArrErrorDeleting",
+			TemplateData: map[string]interface{}{
+				"Type":  "track",
+				"ID":    trackFile.ID,
+				"Error": err.Error(),
+			},
+		})
+		l.Log.Error(message)
+		return false
+	}
+	l.server.SendCommand(&lidarr.CommandRequest{Name: "RescanFolder", Folders: []string{artistPath}})
+	l.server.SendCommand(&lidarr.CommandRequest{Name: "RefreshArtist", ArtistID: artistID})
+	if trackFile.AlbumID != 0 {
+		l.server.SendCommand(&lidarr.CommandRequest{Name: "AlbumSearch", AlbumIDs: []int64{trackFile.AlbumID}})
+	}
+
+	return true
+}
+
+// blocklistFile marks the release that produced a file as failed, which blocklists it
+// in lidarr so the same bad release isn't grabbed again (#183). lidarr grabs whole
+// albums, so this blocklists the album release.
+func (l *Lidarr) blocklistFile(artistID int64, albumID int64, fileID int64, arrPath string) {
+	var records []*lidarr.HistoryRecord
+	query := url.Values{"artistId": []string{starr.Str(artistID)}}
+	if albumID != 0 {
+		query.Set("albumId", starr.Str(albumID))
+	}
+	req := starr.Request{URI: path.Join(lidarr.APIver, "history", "artist"), Query: query}
+	if err := l.server.GetInto(context.Background(), req, &records); err != nil {
+		l.logBlocklistError(err)
+		return
+	}
+
+	var entries []historyEntry
+	for _, rec := range records {
+		if rec == nil || (albumID != 0 && rec.AlbumID != albumID) {
+			continue
+		}
+		entries = append(entries, historyEntry{
+			ID:           rec.ID,
+			SourceTitle:  rec.SourceTitle,
+			Date:         rec.Date,
+			EventType:    rec.EventType,
+			DownloadID:   rec.DownloadID,
+			ImportedPath: rec.Data.ImportedPath,
+		})
+	}
+
+	grab, ok := findGrabForFile(entries, []string{"trackFileImported", "downloadImported"}, fileID, arrPath)
+	if !ok {
+		message := l.Localizer.MustLocalize(&i18n.LocalizeConfig{
+			MessageID: "ArrBlocklistNoGrab",
+			TemplateData: map[string]interface{}{
+				"Service": "Lidarr",
+				"Path":    arrPath,
+			},
+		})
+		l.Log.Info(message)
+		return
+	}
+
+	if err := l.markFailed(grab.ID); err != nil {
+		l.logBlocklistError(err)
+		return
+	}
+	message := l.Localizer.MustLocalize(&i18n.LocalizeConfig{
+		MessageID: "ArrBlocklisted",
+		TemplateData: map[string]interface{}{
+			"Service": "Lidarr",
+			"Release": grab.SourceTitle,
+		},
+	})
+	l.Log.Info(message)
+}
+
+// markFailed marks a history item as failed. current lidarr takes the id in the path
+// like sonarr and radarr do, but starr's Fail posts it as a form body (older lidarr api),
+// so try the path first and fall back to starr
+func (l *Lidarr) markFailed(historyID int64) error {
+	var output interface{}
+	req := starr.Request{URI: path.Join(lidarr.APIver, "history", "failed", starr.Str(historyID))}
+	if err := l.server.PostInto(context.Background(), req, &output); err == nil {
+		return nil
+	}
+	return l.server.Fail(historyID)
+}
+
+func (l *Lidarr) logBlocklistError(err error) {
+	message := l.Localizer.MustLocalize(&i18n.LocalizeConfig{
+		MessageID: "ArrBlocklistError",
+		TemplateData: map[string]interface{}{
+			"Service": "Lidarr",
+			"Error":   err.Error(),
+		},
+	})
+	l.Log.Warn(message)
 }
 
 func (l *Lidarr) Connect() (bool, string) {
