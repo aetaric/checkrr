@@ -30,7 +30,7 @@ func (n *Notifications) Connect() {
 		discordConnected := discord.Connect()
 
 		if discordConnected {
-			n.EnabledServices = append(n.EnabledServices, discord)
+			n.enable("discord", discord)
 		}
 	}
 
@@ -39,7 +39,7 @@ func (n *Notifications) Connect() {
 		healthcheck.FromConfig(*n.config.Cut("healthchecks"))
 		healthcheckConnected := healthcheck.Connect()
 		if healthcheckConnected {
-			n.EnabledServices = append(n.EnabledServices, healthcheck)
+			n.enable("healthchecks", healthcheck)
 		}
 	}
 
@@ -48,7 +48,7 @@ func (n *Notifications) Connect() {
 		telegram.FromConfig(*n.config.Cut("telegram"))
 		telegramConnected := telegram.Connect()
 		if telegramConnected {
-			n.EnabledServices = append(n.EnabledServices, telegram)
+			n.enable("telegram", telegram)
 		}
 	}
 
@@ -57,7 +57,7 @@ func (n *Notifications) Connect() {
 		webhook.FromConfig(*n.config.Cut("webhook"))
 		webhookConnected := webhook.Connect()
 		if webhookConnected {
-			n.EnabledServices = append(n.EnabledServices, webhook)
+			n.enable("webhook", webhook)
 		}
 	}
 
@@ -66,7 +66,7 @@ func (n *Notifications) Connect() {
 		pushbullet.FromConfig(*n.config.Cut("pushbullet"))
 		pushbulletConnected := pushbullet.Connect()
 		if pushbulletConnected {
-			n.EnabledServices = append(n.EnabledServices, pushbullet)
+			n.enable("pushbullet", pushbullet)
 		}
 	}
 
@@ -75,7 +75,7 @@ func (n *Notifications) Connect() {
 		pushover.FromConfig(*n.config.Cut("pushover"))
 		pushoverConnected := pushover.Connect()
 		if pushoverConnected {
-			n.EnabledServices = append(n.EnabledServices, pushover)
+			n.enable("pushover", pushover)
 		}
 	}
 
@@ -84,7 +84,7 @@ func (n *Notifications) Connect() {
 		gotify.FromConfig(*n.config.Cut("gotify"))
 		gotifyConnected := gotify.Connect()
 		if gotifyConnected {
-			n.EnabledServices = append(n.EnabledServices, gotify)
+			n.enable("gotify", gotify)
 		}
 	}
 
@@ -93,7 +93,7 @@ func (n *Notifications) Connect() {
 		splunk.FromConfig(*n.config.Cut("splunk"))
 		splunkConnected := splunk.Connect()
 		if splunkConnected {
-			n.EnabledServices = append(n.EnabledServices, splunk)
+			n.enable("splunk", splunk)
 		}
 	}
 
@@ -102,7 +102,7 @@ func (n *Notifications) Connect() {
 		ntfy.FromConfig(*n.config.Cut("ntfy"))
 		ntfyConnected := ntfy.Connect()
 		if ntfyConnected {
-			n.EnabledServices = append(n.EnabledServices, ntfy)
+			n.enable("ntfy", ntfy)
 		}
 	}
 
@@ -111,9 +111,19 @@ func (n *Notifications) Connect() {
 		smtp.FromConfig(*n.config.Cut("smtp"))
 		smtpConnected := smtp.Connect()
 		if smtpConnected {
-			n.EnabledServices = append(n.EnabledServices, smtp)
+			n.enable("smtp", smtp)
 		}
 	}
+}
+
+// enable adds a connected service. if the service's config has bundle: true it gets
+// wrapped so its per-file notifications are held and sent as one summary per type
+// at the end of the run (#127)
+func (n *Notifications) enable(name string, service Notification) {
+	if n.config.Bool(name + ".bundle") {
+		service = newBundler(service, n.Localizer)
+	}
+	n.EnabledServices = append(n.EnabledServices, service)
 }
 
 func (n *Notifications) FromConfig(c *koanf.Koanf) {

@@ -266,6 +266,14 @@ other = "{{.Path}} has a problem ({{.Reason}}). No arr service manages this path
 description = "Notification for a file or folder checkrr is not allowed to read, desc"
 other = "checkrr does not have permission to read {{.Path}}. It was not sent to an arr, fix the owner or permissions for the user checkrr runs as"
 
+[NotificationsBundleTitle]
+description = "Title for a bundled summary of several notifications of one type"
+other = "{{.Title}} ({{.Count}})"
+
+[NotificationsBundleMore]
+description = "End of a bundled summary when not every item fit"
+other = "…and {{.Count}} more. See the checkrr web UI or logs for the full list"
+
 [NotificationsReacquireTitle]
 description = "A file was sent to be reacquired, title"
 other = "File Reacquire"
