@@ -112,6 +112,7 @@ notifications:
     notificationtypes: 
       - reacquire
       - unknowndetected
+      - problemdetected # any bad file, with the reason. also fires when no arr handles the file (reacquire only fires when one does)
       - startrun
       - endrun
   healthchecks:
@@ -127,6 +128,7 @@ notifications:
     notificationtypes:
       - reacquire
       - unknowndetected
+      - problemdetected
       - startrun
       - endrun
   webhook:
@@ -134,6 +136,7 @@ notifications:
     notificationtypes:
       - reacquire
       - unknowndetected
+      - problemdetected
       - startrun
       - endrun
   pushbullet:
@@ -144,6 +147,7 @@ notifications:
     notificationtypes:
       - reacquire
       - unknowndetected
+      - problemdetected
       - startrun
       - endrun
   pushover:
@@ -152,6 +156,7 @@ notifications:
     notificationtypes:
       - reacquire
       - unknowndetected
+      - problemdetected
       - startrun
       - endrun
   gotify:
@@ -160,6 +165,7 @@ notifications:
     notificationtypes:
       - reacquire
       - unknowndetected
+      - problemdetected
       - startrun
       - endrun
   splunk:
@@ -168,6 +174,7 @@ notifications:
     notificationtypes:
       - reacquire
       - unknowndetected
+      - problemdetected
       - startrun
       - endrun
   ntfy:
@@ -179,6 +186,7 @@ notifications:
     notificationtypes:
       - reacquire
       - unknowndetected
+      - problemdetected
       - startrun
       - endrun
   smtp:
@@ -195,6 +203,7 @@ notifications:
     notificationtypes:
       - reacquire
       - unknowndetected
+      - problemdetected
       - startrun
       - endrun
 stats: # These will slow down the runtime substantially, but... DATA

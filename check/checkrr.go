@@ -181,6 +181,15 @@ func (c *Checkrr) Run() {
 
 		err := filepath.WalkDir(path, func(path string, d os.DirEntry, err error) error {
 			if err != nil {
+				// a folder checkrr can't read. report it and skip it, returning the error
+				// would stop the walk and leave the rest of the library unchecked
+				if errors.Is(err, fs.ErrPermission) && d != nil {
+					c.reportPermissionProblem(path, err)
+					if d.IsDir() {
+						return filepath.SkipDir
+					}
+					return nil
+				}
 				message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 					MessageID: "CheckWalkDirError",
 					TemplateData: map[string]interface{}{
@@ -406,6 +415,10 @@ func (c *Checkrr) checkFile(path string) {
 	// This seems like an insane number, but it's only 33KB and will allow detection of all file types via the filetype library
 	f, err := os.Open(path)
 	if err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			c.reportPermissionProblem(path, err)
+			return
+		}
 		message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 			MessageID: "CheckErrorReading",
 			TemplateData: map[string]interface{}{
@@ -427,6 +440,10 @@ func (c *Checkrr) checkFile(path string) {
 	buf = buf[:n]
 	closeErr := f.Close()
 	if err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			c.reportPermissionProblem(path, err)
+			return
+		}
 		message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 			MessageID: "CheckErrorReading",
 			TemplateData: map[string]interface{}{
@@ -490,7 +507,9 @@ func (c *Checkrr) checkFile(path string) {
 		// FFProbe checks
 		if c.ffProbe {
 			probeCtx, probeCancel := context.WithTimeout(ctx, 30*time.Second)
-			data, err := ffprobe.ProbeURL(probeCtx, path)
+			// go-ffprobe runs with -loglevel fatal, which hides why a file failed.
+			// error level gets us ffprobe's actual reason
+			data, err := ffprobe.ProbeURL(probeCtx, path, "-loglevel", "error")
 			probeCancel()
 			if err != nil {
 				message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
@@ -501,7 +520,14 @@ func (c *Checkrr) checkFile(path string) {
 					},
 				})
 				c.Logger.WithFields(log.Fields{"FFProbe": "failed", "Type": detectedFileType}).Warn(message)
-				c.deleteFile(path, "data problem")
+				reason := ffprobeReason(err, path)
+				if strings.Contains(reason, "Permission denied") {
+					// a new copy from an arr would have the same problem, so don't send it
+					c.reportPermissionProblem(path, err)
+				} else {
+					// use ffprobe's reason instead of "data problem" so people can see what went wrong
+					c.deleteFile(path, reason)
+				}
 				data, buf, err = nil, nil, nil
 				return
 			}
@@ -762,6 +788,7 @@ func (c *Checkrr) deleteFile(path string, reason string) {
 			c.Stats.SonarrSubmissions++
 			c.Stats.Write("Sonarr", c.Stats.SonarrSubmissions)
 			c.recordBadFile(path, "sonarr", reason)
+			c.notifyProblem(path, reason, "sonarr")
 			return
 		}
 	}
@@ -779,6 +806,7 @@ func (c *Checkrr) deleteFile(path string, reason string) {
 			c.Stats.RadarrSubmissions++
 			c.Stats.Write("Radarr", c.Stats.RadarrSubmissions)
 			c.recordBadFile(path, "radarr", reason)
+			c.notifyProblem(path, reason, "radarr")
 			return
 		}
 	}
@@ -796,6 +824,7 @@ func (c *Checkrr) deleteFile(path string, reason string) {
 			c.Stats.LidarrSubmissions++
 			c.Stats.Write("Lidarr", c.Stats.LidarrSubmissions)
 			c.recordBadFile(path, "lidarr", reason)
+			c.notifyProblem(path, reason, "lidarr")
 			return
 		}
 	}
@@ -807,6 +836,104 @@ func (c *Checkrr) deleteFile(path string, reason string) {
 	})
 	c.Logger.WithFields(log.Fields{"Unknown File": true}).Info(message)
 	c.recordBadFile(path, "unknown", reason)
+	c.notifyProblem(path, reason, "")
+}
+
+// notifyProblem sends a problemdetected notification for a bad file, with the reason and
+// what checkrr did about it (#133). reacquire only fires when an arr picked the file up,
+// so without this a bad file outside the arrs never got a notification
+func (c *Checkrr) notifyProblem(path string, reason string, service string) {
+	messageID := "NotificationsProblemDescNotHandled"
+	if service != "" {
+		messageID = "NotificationsProblemDesc"
+	}
+	title := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+		MessageID: "NotificationsProblemTitle",
+	})
+	desc := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+		MessageID: messageID,
+		TemplateData: map[string]interface{}{
+			"Path":    path,
+			"Reason":  shortReason(reason),
+			"Service": service,
+		},
+	})
+	c.notifications.Notify(title, desc, "problemdetected", path)
+}
+
+// reportPermissionProblem surfaces a file or folder checkrr isn't allowed to read. it's
+// recorded and notified as a problem but not sent to an arr: the file is probably fine,
+// and a new copy would end up with the same owner and permissions anyway
+func (c *Checkrr) reportPermissionProblem(path string, err error) {
+	message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+		MessageID: "CheckPermissionDenied",
+		TemplateData: map[string]interface{}{
+			"Path":  path,
+			"Error": err.Error(),
+		},
+	})
+	c.Logger.WithFields(log.Fields{"Permissions": false}).Warn(message)
+	c.recordBadFile(path, "unknown", "permission denied")
+
+	title := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+		MessageID: "NotificationsProblemTitle",
+	})
+	desc := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+		MessageID: "NotificationsProblemDescPermission",
+		TemplateData: map[string]interface{}{
+			"Path": path,
+		},
+	})
+	c.notifications.Notify(title, desc, "problemdetected", path)
+}
+
+// ffprobeReason pulls ffprobe's own message out of a go-ffprobe error, which looks like
+// "error running ffprobe [<details>\n<path>: Invalid data found when processing input\n] exit status 1".
+// ffprobe puts its summary last, so move that to the front (notifications only show the
+// first line) and keep the details after it. the file path is dropped since we already have it
+func ffprobeReason(err error, path string) string {
+	msg := err.Error()
+	start := strings.Index(msg, "[")
+	end := strings.LastIndex(msg, "]")
+	if start < 0 || end <= start {
+		return "ffprobe: " + strings.TrimSpace(msg)
+	}
+
+	var lines []string
+	for _, line := range strings.Split(msg[start+1:end], "\n") {
+		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), path+": "))
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return "ffprobe: " + strings.TrimSpace(msg)
+	}
+
+	summary := lines[len(lines)-1]
+	details := lines[:len(lines)-1]
+	if len(details) == 0 {
+		return "ffprobe: " + summary
+	}
+	return "ffprobe: " + summary + "\n" + strings.Join(details, "\n")
+}
+
+// shortReason trims a bad file reason down for notifications. ffmpeg reasons are its
+// whole stderr output, which can be thousands of lines and blow past message limits
+// (pushover is 1024 chars), so keep the first line and cap it
+func shortReason(reason string) string {
+	const maxLen = 200
+	lines := strings.Split(strings.TrimSpace(reason), "\n")
+	short := strings.TrimSpace(lines[0])
+	truncated := len(lines) > 1
+	if r := []rune(short); len(r) > maxLen {
+		short = string(r[:maxLen])
+		truncated = true
+	}
+	if truncated {
+		short += " …"
+	}
+	return short
 }
 
 func (c *Checkrr) recordBadFile(path string, fileType string, reason string) {

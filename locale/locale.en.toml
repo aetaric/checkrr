@@ -118,6 +118,10 @@ other = "Error encountered in checkrr run: {{.Error}}"
 description = "Error closing file after reading"
 other = "Error closing {{.Path}}: {{.Error}}"
 
+[CheckPermissionDenied]
+description = "checkrr is not allowed to read a file or folder"
+other = "checkrr does not have permission to read {{.Path}}: {{.Error}}. Fix the owner or permissions for the user checkrr runs as"
+
 [CheckErrorReading]
 description = "Error reading file"
 other = "Error reading {{.Path}}: {{.Error}}"
@@ -241,6 +245,22 @@ other = "Unknown file detected"
 [NotificationsUnknownFileDesc]
 description = "Notification for a bad file, desc"
 other = "'{{.Path}}' is not a Video, Audio, Image, Subtitle, or Plaintext file."
+
+[NotificationsProblemTitle]
+description = "Notification for a file with a problem, title"
+other = "Problem detected"
+
+[NotificationsProblemDesc]
+description = "Notification for a file with a problem that was sent to an arr, desc"
+other = "{{.Path}} has a problem ({{.Reason}}) and was sent to {{.Service}} to be reacquired"
+
+[NotificationsProblemDescNotHandled]
+description = "Notification for a file with a problem that no arr service handles, desc"
+other = "{{.Path}} has a problem ({{.Reason}}). No arr service manages this path, so it needs to be fixed by hand"
+
+[NotificationsProblemDescPermission]
+description = "Notification for a file or folder checkrr is not allowed to read, desc"
+other = "checkrr does not have permission to read {{.Path}}. It was not sent to an arr, fix the owner or permissions for the user checkrr runs as"
 
 [NotificationsReacquireTitle]
 description = "A file was sent to be reacquired, title"
