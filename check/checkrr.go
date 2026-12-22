@@ -6,12 +6,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,31 +33,44 @@ import (
 	"gopkg.in/vansante/go-ffprobe.v2"
 )
 
+var (
+	// acceptedFFmpegHwaccel is used to sanitize configuration
+	// Values from: https://trac.ffmpeg.org/wiki/HWAccelIntro#PlatformAPIAvailability
+	// Note: We do not accept auto here, as we need to set a proper
+	// hwaccel_output_format and there is no auto.
+	acceptedFFmpegHwaccel = []string{
+		"none", "amf", "opencl", "vaapi", "vdpau", "vulkan", "cuda", "qsv",
+	}
+)
+
 type Checkrr struct {
-	Stats              features.Stats
-	DB                 *bolt.DB
-	Running            bool
-	csv                features.CSV
-	notifications      notifications.Notifications
-	sonarr             []connections.Sonarr
-	radarr             []connections.Radarr
-	lidarr             []connections.Lidarr
-	ignoreExts         []string
-	ignorePaths        []string
-	removeVideo        []string
-	removeAudio        []string
-	removeLang         []string
-	ignoreHidden       bool
-	requireAudio       bool
-	ffProbe            bool
-	ffMpegFull         bool
-	ffMpegQuick        bool
-	ffMpegQuickSeconds int64
-	FullConfig         *koanf.Koanf
-	config             *koanf.Koanf
-	Chan               *chan []string
-	Logger             *logging.Log
-	Localizer          *i18n.Localizer
+	Stats                     features.Stats
+	DB                        *bolt.DB
+	Running                   bool
+	csv                       features.CSV
+	notifications             notifications.Notifications
+	sonarr                    []connections.Sonarr
+	radarr                    []connections.Radarr
+	lidarr                    []connections.Lidarr
+	ignoreExts                []string
+	ignorePaths               []string
+	removeVideo               []string
+	removeAudio               []string
+	removeLang                []string
+	ignoreHidden              bool
+	requireAudio              bool
+	ffProbe                   bool
+	ffMpegFull                bool
+	ffMpegQuick               bool
+	ffMpegQuickSeconds        int64
+	ffMpegHwaccel             string
+	ffMpegHwaccelDevice       string
+	ffMpegHwaccelOutputFormat string
+	FullConfig                *koanf.Koanf
+	config                    *koanf.Koanf
+	Chan                      *chan []string
+	Logger                    *logging.Log
+	Localizer                 *i18n.Localizer
 }
 
 func (c *Checkrr) Run() {
@@ -100,6 +115,9 @@ func (c *Checkrr) Run() {
 	c.ffMpegFull = c.config.Bool("ffmpeg-full")
 	c.ffMpegQuick = c.config.Bool("ffmpeg-quick")
 	c.ffMpegQuickSeconds = c.config.Int64("ffmpeg-quick-seconds")
+	c.ffMpegHwaccel = c.config.String("ffmpeg-hwaccel")
+	c.ffMpegHwaccelDevice = c.config.String("ffmpeg-hwaccel-device")
+	c.ffMpegHwaccelOutputFormat = c.config.String("ffmpeg-hwaccel-output-format")
 	c.ffProbe = c.config.Bool("ffprobe")
 
 	// warn if ffprobe is disabled and defined flags need it
@@ -115,6 +133,40 @@ func (c *Checkrr) Run() {
 		}
 		if c.requireAudio {
 			c.Logger.Warn("require audio flag is set, but ffprobe is disabled. codec based removal will not run")
+		}
+	}
+
+	// set hwaccel to "none" if unset
+	if c.ffMpegHwaccel == "" {
+		c.ffMpegHwaccel = "none"
+	}
+
+	// exit with a hard error if hwaccel is unknown or not accepted
+	if !slices.Contains(acceptedFFmpegHwaccel, c.ffMpegHwaccel) {
+		c.Logger.Fatalf(
+			"ffmpeg-hwaccel has invalid value %q, supported values: %s",
+			c.ffMpegHwaccel, strings.Join(acceptedFFmpegHwaccel, ","),
+		)
+	}
+
+	// warn user if hwaccel is disabled but other hwaccel options are set
+	if c.ffMpegHwaccel == "none" {
+		if c.ffMpegHwaccelDevice != "" {
+			c.Logger.Warn("ffmpeg-hwaccel-device is set, but ffmpeg-hwaccel is set to none (software decoding)")
+		}
+		if c.ffMpegHwaccelOutputFormat != "" {
+			c.Logger.Warn("ffmpeg-hwaccel-output-format is set, but ffmpeg-hwaccel is set to none (software decoding)")
+		}
+	} else {
+		// set hwaccelOutputFormat to a sane default value if hwaccel is enabled
+		if c.ffMpegHwaccelOutputFormat == "" {
+			c.ffMpegHwaccelOutputFormat = c.ffMpegHwaccel
+		}
+
+		// validate that ffmpeg hwaccel device exists and we have permissions to open it
+		// moved to it's own function to avoid having many nested if statements
+		if c.ffMpegHwaccelDevice != "" {
+			c.validateFFmpegDevice()
 		}
 	}
 
@@ -571,15 +623,8 @@ func (c *Checkrr) checkFile(path string) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(c.ffMpegQuickSeconds+10)*time.Second)
 			defer cancel()
 
-			args := []string{
-				"-v", "error",
-				"-i", path,
-				"-hwaccel", "auto",
-				"-t", fmt.Sprintf("%d", c.ffMpegQuickSeconds),
-				"-f", "null", "-",
-			}
-
-			c.Logger.WithFields(log.Fields{"FFMPEG-quick": true}).Debugf("Running FFmpeg, Quick %d Seconds", c.ffMpegQuickSeconds)
+			args := c.buildFFmpegArgs(path, true)
+			c.Logger.WithFields(log.Fields{"FFMPEG-quick": true, "args": args}).Debugf("Running FFmpeg, Quick %d Seconds", c.ffMpegQuickSeconds)
 			out, err := runFFmpeg(ctx, args)
 			if err != nil {
 				if !errors.Is(err, context.DeadlineExceeded) {
@@ -602,13 +647,8 @@ func (c *Checkrr) checkFile(path string) {
 			// use background because we want to check the whole file
 			ctx := context.Background()
 
-			args := []string{
-				"-v", "error",
-				"-i", path,
-				"-hwaccel", "auto",
-				"-f", "null", "-",
-			}
-			c.Logger.WithFields(log.Fields{"FFMPEG-Full": true}).Debug("Running FFmpeg, Full")
+			args := c.buildFFmpegArgs(path, false)
+			c.Logger.WithFields(log.Fields{"FFMPEG-Full": true, "args": args}).Debug("Running FFmpeg, Full")
 			out, err := runFFmpeg(ctx, args)
 			if err != nil {
 				if !errors.Is(err, context.DeadlineExceeded) {
@@ -806,6 +846,62 @@ func (c *Checkrr) recordBadFile(path string, fileType string, reason string) {
 		log.Debug("writing bad file to csv")
 		c.csv.Write(path, fileType)
 	}
+}
+
+func (c *Checkrr) validateFFmpegDevice() {
+	info, err := os.Stat(c.ffMpegHwaccelDevice)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			c.Logger.WithFields(log.Fields{
+				"ffmpeg-hwaccel-device": c.ffMpegHwaccelDevice,
+			}).Warn("could not find ffmpeg-hwaccel-device, falling back to ffmpeg-hwaccel=none")
+		} else {
+			c.Logger.WithFields(log.Fields{
+				"ffmpeg-hwaccel-device": c.ffMpegHwaccelDevice,
+			}).Warn("could not stat ffmpeg-hwaccel-device, falling back to ffmpeg-hwaccel=none")
+		}
+		c.ffMpegHwaccel = "none" // fallback to none and continue with software decoding
+		return
+	}
+
+	if info.Mode()&os.ModeCharDevice == 0 {
+		c.Logger.WithFields(log.Fields{
+			"ffmpeg-hwaccel-device": c.ffMpegHwaccelDevice,
+		}).Warn("ffmpeg-hwaccel-device is not a character device, falling back to ffmpeg-hwaccel=none")
+		c.ffMpegHwaccel = "none"
+		return
+	}
+
+	f, err := os.OpenFile(c.ffMpegHwaccelDevice, os.O_RDWR, 0)
+	if err != nil {
+		c.Logger.WithFields(log.Fields{
+			"ffmpeg-hwaccel-device": c.ffMpegHwaccelDevice,
+		}).Warn("could not open ffmpeg-hwaccel-device, falling back to ffmpeg-hwaccel=none")
+		c.ffMpegHwaccel = "none"
+		return
+	}
+	f.Close()
+}
+
+func (c *Checkrr) buildFFmpegArgs(path string, quick bool) []string {
+	args := []string{"-v", "error"}
+
+	if c.ffMpegHwaccel != "none" {
+		args = append(args,
+			"-hwaccel", c.ffMpegHwaccel,
+			"-hwaccel_output_format", c.ffMpegHwaccelOutputFormat,
+		)
+
+		if c.ffMpegHwaccelDevice != "" {
+			args = append(args, "-hwaccel_device", c.ffMpegHwaccelDevice)
+		}
+	}
+
+	if quick {
+		args = append(args, "-t", strconv.FormatInt(c.ffMpegQuickSeconds, 10))
+	}
+
+	return append(args, "-i", path, "-f", "null", "-")
 }
 
 func runFFmpeg(ctx context.Context, args []string) (string, error) {
