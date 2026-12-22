@@ -118,6 +118,10 @@ other = "Error encountered in checkrr run: {{.Error}}"
 description = "Error closing file after reading"
 other = "Error closing {{.Path}}: {{.Error}}"
 
+[CheckFFProbeTimeout]
+description = "ffprobe ran out of time reading a file. Not treated as a bad file"
+other = "ffprobe timed out reading {{.Path}} after {{.Seconds}}s. Skipping it, it will be checked again next run (slow storage or a busy disk?)"
+
 [CheckPermissionDenied]
 description = "checkrr is not allowed to read a file or folder"
 other = "checkrr does not have permission to read {{.Path}}: {{.Error}}. Fix the owner or permissions for the user checkrr runs as"

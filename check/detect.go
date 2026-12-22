@@ -3,6 +3,7 @@ package check
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"time"
 
 	"gopkg.in/vansante/go-ffprobe.v2"
@@ -108,19 +109,26 @@ func isAtomType(b []byte) bool {
 	return true
 }
 
+// ffprobeTimeout is how long ffprobe gets to read a file before checkrr gives up on it.
+const ffprobeTimeout = 30 * time.Second
+
 // probeMediaType runs ffprobe on a file that signature detection did not
 // recognize. It returns "Video" if ffprobe finds a video stream (not counting
 // attached cover art), "Audio" if it finds only audio, and "" if ffprobe
-// cannot read the file or finds neither.
-func probeMediaType(ctx context.Context, path string) string {
-	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+// cannot read the file or finds neither. timedOut is true when ffprobe ran out
+// of time, which says nothing about the file itself.
+func probeMediaType(ctx context.Context, path string) (mediaType string, timedOut bool) {
+	probeCtx, cancel := context.WithTimeout(ctx, ffprobeTimeout)
 	defer cancel()
 
 	data, err := ffprobe.ProbeURL(probeCtx, path)
-	if err != nil || data == nil {
-		return ""
+	if errors.Is(probeCtx.Err(), context.DeadlineExceeded) {
+		return "", true
 	}
-	return mediaTypeFromStreams(data.Streams)
+	if err != nil || data == nil {
+		return "", false
+	}
+	return mediaTypeFromStreams(data.Streams), false
 }
 
 func mediaTypeFromStreams(streams []*ffprobe.Stream) string {

@@ -479,7 +479,12 @@ func (c *Checkrr) checkFile(path string) {
 	// Signature detection can miss valid media (see #107). Before treating a file as
 	// unknown (which deletes it), ask ffprobe whether it actually holds audio or video.
 	if mediaType == "" && !isOther && c.ffProbe {
-		mediaType = probeMediaType(ctx, path)
+		var timedOut bool
+		mediaType, timedOut = probeMediaType(ctx, path)
+		if timedOut {
+			c.ffprobeTimedOut(path)
+			return
+		}
 		if mediaType != "" {
 			message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 				MessageID: "CheckFFProbeFallback",
@@ -506,11 +511,17 @@ func (c *Checkrr) checkFile(path string) {
 		}
 		// FFProbe checks
 		if c.ffProbe {
-			probeCtx, probeCancel := context.WithTimeout(ctx, 30*time.Second)
+			probeCtx, probeCancel := context.WithTimeout(ctx, ffprobeTimeout)
 			// go-ffprobe runs with -loglevel fatal, which hides why a file failed.
 			// error level gets us ffprobe's actual reason
 			data, err := ffprobe.ProbeURL(probeCtx, path, "-loglevel", "error")
+			timedOut := errors.Is(probeCtx.Err(), context.DeadlineExceeded)
 			probeCancel()
+			if timedOut {
+				// slow storage, not a bad file. skip it and it gets checked again next run
+				c.ffprobeTimedOut(path)
+				return
+			}
 			if err != nil {
 				message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 					MessageID: "CheckErrorReading",
@@ -859,6 +870,19 @@ func (c *Checkrr) notifyProblem(path string, reason string, service string) {
 		},
 	})
 	c.notifications.Notify(title, desc, "problemdetected", path)
+}
+
+// ffprobeTimedOut logs a file ffprobe couldn't read in time. it isn't recorded as a bad
+// file or sent to an arr, and no hash is stored, so the next run checks it again
+func (c *Checkrr) ffprobeTimedOut(path string) {
+	message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+		MessageID: "CheckFFProbeTimeout",
+		TemplateData: map[string]interface{}{
+			"Path":    path,
+			"Seconds": int(ffprobeTimeout.Seconds()),
+		},
+	})
+	c.Logger.WithFields(log.Fields{"FFProbe": "timeout"}).Warn(message)
 }
 
 // reportPermissionProblem surfaces a file or folder checkrr isn't allowed to read. it's
