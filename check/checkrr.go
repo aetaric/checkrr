@@ -849,6 +849,12 @@ func (c *Checkrr) recordBadFile(path string, fileType string, reason string) {
 }
 
 func (c *Checkrr) validateFFmpegDevice() {
+	// only vaapi/qsv (on linux) take a device path. cuda, vulkan and opencl take an index
+	// or name (0, 0.0, etc) so there's nothing to stat. hand those straight to ffmpeg
+	if !filepath.IsAbs(c.ffMpegHwaccelDevice) {
+		return
+	}
+
 	info, err := os.Stat(c.ffMpegHwaccelDevice)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
