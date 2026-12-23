@@ -116,7 +116,14 @@ func (s *Sonarr) RemoveFile(path string) bool {
 func (s *Sonarr) episodesForFile(seriesID int64, fileID int64) []int64 {
 	episodes, err := s.server.GetSeriesEpisodes(&sonarr.GetEpisode{SeriesID: seriesID})
 	if err != nil {
-		s.Log.Warnf("Unable to get episodes for sonarr series %d: %s", seriesID, err.Error())
+		message := s.Localizer.MustLocalize(&i18n.LocalizeConfig{
+			MessageID: "ArrErrorEpisodes",
+			TemplateData: map[string]interface{}{
+				"ID":    seriesID,
+				"Error": err.Error(),
+			},
+		})
+		s.Log.Warn(message)
 		return nil
 	}
 	var ids []int64

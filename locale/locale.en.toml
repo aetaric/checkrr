@@ -126,6 +126,34 @@ other = "ffprobe timed out reading {{.Path}} after {{.Seconds}}s. Skipping it, i
 description = "Debug Logging: starting an ffmpeg quick check"
 other = "Running FFmpeg, Quick {{.Seconds}} Seconds"
 
+[CheckFFProbeDisabled]
+description = "A config option that needs ffprobe is set, but ffprobe is turned off"
+other = "{{.Option}} is set, but ffprobe is disabled. codec based removal will not run"
+
+[CheckHwaccelInvalid]
+description = "ffmpeg-hwaccel is not one of the supported values"
+other = "ffmpeg-hwaccel has invalid value '{{.Value}}', supported values: {{.Supported}}"
+
+[CheckHwaccelOptionUnused]
+description = "A hwaccel option is set, but hardware decoding is turned off"
+other = "{{.Option}} is set, but ffmpeg-hwaccel is set to none (software decoding)"
+
+[CheckHwaccelDeviceMissing]
+description = "The hwaccel device does not exist"
+other = "could not find ffmpeg-hwaccel-device {{.Device}}, falling back to ffmpeg-hwaccel=none"
+
+[CheckHwaccelDeviceStat]
+description = "The hwaccel device could not be checked"
+other = "could not stat ffmpeg-hwaccel-device {{.Device}}: {{.Error}}, falling back to ffmpeg-hwaccel=none"
+
+[CheckHwaccelDeviceInvalid]
+description = "The hwaccel device is not a character device"
+other = "ffmpeg-hwaccel-device {{.Device}} is not a character device, falling back to ffmpeg-hwaccel=none"
+
+[CheckHwaccelDeviceOpen]
+description = "The hwaccel device could not be opened"
+other = "could not open ffmpeg-hwaccel-device {{.Device}}: {{.Error}}, falling back to ffmpeg-hwaccel=none"
+
 [CheckFFmpegHwaccelMismatch]
 description = "ffmpeg found a problem using hardware decoding, but software decoding was fine. Not treated as a bad file"
 other = "ffmpeg reported a problem with {{.Path}} using hardware decoding, but software decoding is fine. Not treating it as a bad file: {{.Error}}"
@@ -209,6 +237,10 @@ other = "Original path: {{.Path}}"
 [ArrDebugPathMapNew]
 description = "Debug, mapped path"
 other = "New path: {{.Path}}"
+
+[ArrErrorEpisodes]
+description = "Error getting the episodes for a series from sonarr"
+other = "Unable to get episodes for sonarr series {{.ID}}: {{.Error}}"
 
 [ArrErrorDeleting]
 description = "Error deleting file in arr service"

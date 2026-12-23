@@ -124,16 +124,40 @@ func (c *Checkrr) Run() {
 	// warn if ffprobe is disabled and defined flags need it
 	if !c.ffProbe {
 		if len(c.removeVideo) > 0 {
-			c.Logger.Warn("remove video flag is set, but ffprobe is disabled. codec based removal will not run")
+			message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+				MessageID: "CheckFFProbeDisabled",
+				TemplateData: map[string]interface{}{
+					"Option": "removevideo",
+				},
+			})
+			c.Logger.Warn(message)
 		}
 		if len(c.removeAudio) > 0 {
-			c.Logger.Warn("remove audio flag is set, but ffprobe is disabled. codec based removal will not run")
+			message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+				MessageID: "CheckFFProbeDisabled",
+				TemplateData: map[string]interface{}{
+					"Option": "removeaudio",
+				},
+			})
+			c.Logger.Warn(message)
 		}
 		if len(c.removeLang) > 0 {
-			c.Logger.Warn("remove language flag is set, but ffprobe is disabled. codec based removal will not run")
+			message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+				MessageID: "CheckFFProbeDisabled",
+				TemplateData: map[string]interface{}{
+					"Option": "removelang",
+				},
+			})
+			c.Logger.Warn(message)
 		}
 		if c.requireAudio {
-			c.Logger.Warn("require audio flag is set, but ffprobe is disabled. codec based removal will not run")
+			message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+				MessageID: "CheckFFProbeDisabled",
+				TemplateData: map[string]interface{}{
+					"Option": "requireaudio",
+				},
+			})
+			c.Logger.Warn(message)
 		}
 	}
 
@@ -144,19 +168,35 @@ func (c *Checkrr) Run() {
 
 	// exit with a hard error if hwaccel is unknown or not accepted
 	if !slices.Contains(acceptedFFmpegHwaccel, c.ffMpegHwaccel) {
-		c.Logger.Fatalf(
-			"ffmpeg-hwaccel has invalid value %q, supported values: %s",
-			c.ffMpegHwaccel, strings.Join(acceptedFFmpegHwaccel, ","),
-		)
+		message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+			MessageID: "CheckHwaccelInvalid",
+			TemplateData: map[string]interface{}{
+				"Value":     c.ffMpegHwaccel,
+				"Supported": strings.Join(acceptedFFmpegHwaccel, ", "),
+			},
+		})
+		c.Logger.Fatal(message)
 	}
 
 	// warn user if hwaccel is disabled but other hwaccel options are set
 	if c.ffMpegHwaccel == "none" {
 		if c.ffMpegHwaccelDevice != "" {
-			c.Logger.Warn("ffmpeg-hwaccel-device is set, but ffmpeg-hwaccel is set to none (software decoding)")
+			message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+				MessageID: "CheckHwaccelOptionUnused",
+				TemplateData: map[string]interface{}{
+					"Option": "ffmpeg-hwaccel-device",
+				},
+			})
+			c.Logger.Warn(message)
 		}
 		if c.ffMpegHwaccelOutputFormat != "" {
-			c.Logger.Warn("ffmpeg-hwaccel-output-format is set, but ffmpeg-hwaccel is set to none (software decoding)")
+			message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+				MessageID: "CheckHwaccelOptionUnused",
+				TemplateData: map[string]interface{}{
+					"Option": "ffmpeg-hwaccel-output-format",
+				},
+			})
+			c.Logger.Warn(message)
 		}
 	} else {
 		// set hwaccelOutputFormat to a sane default value if hwaccel is enabled
@@ -242,7 +282,7 @@ func (c *Checkrr) Run() {
 						message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 							MessageID: "DBAccessFail",
 							TemplateData: map[string]interface{}{
-								"Path": err.Error(),
+								"Error": err.Error(),
 							},
 						})
 						c.Logger.Fatal(message)
@@ -1000,31 +1040,57 @@ func (c *Checkrr) validateFFmpegDevice() {
 	info, err := os.Stat(c.ffMpegHwaccelDevice)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
+			message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+				MessageID: "CheckHwaccelDeviceMissing",
+				TemplateData: map[string]interface{}{
+					"Device": c.ffMpegHwaccelDevice,
+				},
+			})
 			c.Logger.WithFields(log.Fields{
 				"ffmpeg-hwaccel-device": c.ffMpegHwaccelDevice,
-			}).Warn("could not find ffmpeg-hwaccel-device, falling back to ffmpeg-hwaccel=none")
+			}).Warn(message)
 		} else {
+			message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+				MessageID: "CheckHwaccelDeviceStat",
+				TemplateData: map[string]interface{}{
+					"Device": c.ffMpegHwaccelDevice,
+					"Error":  err.Error(),
+				},
+			})
 			c.Logger.WithFields(log.Fields{
 				"ffmpeg-hwaccel-device": c.ffMpegHwaccelDevice,
-			}).Warn("could not stat ffmpeg-hwaccel-device, falling back to ffmpeg-hwaccel=none")
+			}).Warn(message)
 		}
 		c.ffMpegHwaccel = "none" // fallback to none and continue with software decoding
 		return
 	}
 
 	if info.Mode()&os.ModeCharDevice == 0 {
+		message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+			MessageID: "CheckHwaccelDeviceInvalid",
+			TemplateData: map[string]interface{}{
+				"Device": c.ffMpegHwaccelDevice,
+			},
+		})
 		c.Logger.WithFields(log.Fields{
 			"ffmpeg-hwaccel-device": c.ffMpegHwaccelDevice,
-		}).Warn("ffmpeg-hwaccel-device is not a character device, falling back to ffmpeg-hwaccel=none")
+		}).Warn(message)
 		c.ffMpegHwaccel = "none"
 		return
 	}
 
 	f, err := os.OpenFile(c.ffMpegHwaccelDevice, os.O_RDWR, 0)
 	if err != nil {
+		message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+			MessageID: "CheckHwaccelDeviceOpen",
+			TemplateData: map[string]interface{}{
+				"Device": c.ffMpegHwaccelDevice,
+				"Error":  err.Error(),
+			},
+		})
 		c.Logger.WithFields(log.Fields{
 			"ffmpeg-hwaccel-device": c.ffMpegHwaccelDevice,
-		}).Warn("could not open ffmpeg-hwaccel-device, falling back to ffmpeg-hwaccel=none")
+		}).Warn(message)
 		c.ffMpegHwaccel = "none"
 		return
 	}
