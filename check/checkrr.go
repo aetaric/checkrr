@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -657,23 +658,21 @@ func (c *Checkrr) checkFile(path string) {
 
 		// FFMPEG quick checks
 		if c.ffMpegQuick {
-			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(c.ffMpegQuickSeconds+10)*time.Second)
-			defer cancel()
-
-			args := c.buildFFmpegArgs(path, true)
-			c.Logger.WithFields(log.Fields{"FFMPEG-quick": true, "args": args}).Debugf("Running FFmpeg, Quick %d Seconds", c.ffMpegQuickSeconds)
-			out, err := runFFmpeg(ctx, args)
+			message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+				MessageID: "CheckDebugFFmpegQuick",
+				TemplateData: map[string]interface{}{
+					"Seconds": c.ffMpegQuickSeconds,
+				},
+			})
+			c.Logger.WithFields(log.Fields{"FFMPEG-quick": true}).Debug(message)
+			out, err := c.ffmpegCheck(path, true)
 			if err != nil {
-				if !errors.Is(err, context.DeadlineExceeded) {
-					// exec failure (ffmpeg missing, killed, etc)
-					c.Logger.WithFields(log.Fields{"FFMPEG-quick": true}).Error(err)
-					// if ffmpeg errored, we should not trust the output
-					return
-				}
+				// ffmpeg itself failed (missing, killed, no gpu, etc), which says nothing about the
+				// file. no hash is stored, so it gets checked again next run
+				c.Logger.WithFields(log.Fields{"FFMPEG-quick": true}).Error(err)
+				return
 			}
-
-			// ffmpeg returns stderr lines when corrupt (because -v error)
-			if strings.TrimSpace(out) != "" {
+			if out != "" {
 				c.deleteFile(path, out)
 				return
 			}
@@ -681,23 +680,15 @@ func (c *Checkrr) checkFile(path string) {
 
 		// FFMPEG full checks
 		if c.ffMpegFull {
-			// use background because we want to check the whole file
-			ctx := context.Background()
-
-			args := c.buildFFmpegArgs(path, false)
-			c.Logger.WithFields(log.Fields{"FFMPEG-Full": true, "args": args}).Debug("Running FFmpeg, Full")
-			out, err := runFFmpeg(ctx, args)
+			c.Logger.WithFields(log.Fields{"FFMPEG-Full": true}).Debug("Running FFmpeg, Full")
+			out, err := c.ffmpegCheck(path, false)
 			if err != nil {
-				if !errors.Is(err, context.DeadlineExceeded) {
-					// exec failure (ffmpeg missing, killed, etc)
-					c.Logger.WithFields(log.Fields{"FFMPEG-Full": true}).Error(err)
-					// if ffmpeg errored, we should not trust the output
-					return
-				}
+				// ffmpeg itself failed (missing, killed, no gpu, etc), which says nothing about the
+				// file. no hash is stored, so it gets checked again next run
+				c.Logger.WithFields(log.Fields{"FFMPEG-Full": true}).Error(err)
+				return
 			}
-
-			// ffmpeg returns stderr lines when corrupt (because -v error)
-			if strings.TrimSpace(out) != "" {
+			if out != "" {
 				c.deleteFile(path, out)
 				return
 			}
@@ -1040,12 +1031,49 @@ func (c *Checkrr) validateFFmpegDevice() {
 	f.Close()
 }
 
-func (c *Checkrr) buildFFmpegArgs(path string, quick bool) []string {
+// ffmpegCheck decodes a file with ffmpeg and returns what is wrong with it, or "" if nothing
+// is. err means ffmpeg couldn't do the check at all, so the file should not be called bad.
+func (c *Checkrr) ffmpegCheck(path string, quick bool) (string, error) {
+	reason, err := c.ffmpegDecode(path, quick, c.ffMpegHwaccel)
+	if err != nil || reason == "" || c.ffMpegHwaccel == "none" {
+		return reason, err
+	}
+
+	// gpu and driver problems look just like a corrupt file, and a bad file gets deleted.
+	// make sure software decoding agrees first
+	softReason, err := c.ffmpegDecode(path, quick, "none")
+	if err == nil && softReason == "" {
+		message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+			MessageID: "CheckFFmpegHwaccelMismatch",
+			TemplateData: map[string]interface{}{
+				"Path":  path,
+				"Error": reason,
+			},
+		})
+		c.Logger.WithFields(log.Fields{"ffmpeg-hwaccel": c.ffMpegHwaccel}).Warn(message)
+	}
+	return softReason, err
+}
+
+func (c *Checkrr) ffmpegDecode(path string, quick bool, hwaccel string) (string, error) {
+	ctx := context.Background()
+	if quick {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(c.ffMpegQuickSeconds+10)*time.Second)
+		defer cancel()
+	}
+
+	args := c.buildFFmpegArgs(path, quick, hwaccel)
+	c.Logger.WithFields(log.Fields{"args": args}).Debug("ffmpeg arguments")
+	return runFFmpeg(ctx, args)
+}
+
+func (c *Checkrr) buildFFmpegArgs(path string, quick bool, hwaccel string) []string {
 	args := []string{"-v", "error"}
 
-	if c.ffMpegHwaccel != "none" {
+	if hwaccel != "none" {
 		args = append(args,
-			"-hwaccel", c.ffMpegHwaccel,
+			"-hwaccel", hwaccel,
 			"-hwaccel_output_format", c.ffMpegHwaccelOutputFormat,
 		)
 
@@ -1061,6 +1089,16 @@ func (c *Checkrr) buildFFmpegArgs(path string, quick bool) []string {
 	return append(args, "-i", path, "-f", "null", "-")
 }
 
+const (
+	// ffmpegExitErrorRate is ffmpeg giving up because most of the file failed to decode
+	ffmpegExitErrorRate = 69
+	// ffmpegExitInvalidData is AVERROR_INVALIDDATA, ffmpeg can't make sense of the file
+	ffmpegExitInvalidData = 183
+)
+
+// runFFmpeg returns the first line ffmpeg printed. with -v error that means the file is
+// corrupt, and no output means it's fine. err is only set when ffmpeg failed for a reason
+// that isn't the file's fault.
 func runFFmpeg(ctx context.Context, args []string) (string, error) {
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 	cmd.Stdout = io.Discard
@@ -1068,19 +1106,45 @@ func runFFmpeg(ctx context.Context, args []string) (string, error) {
 	cmd.Stderr = &stderr
 
 	runErr := cmd.Run()
-	stderrBytes := stderr.Bytes()
+	output := strings.TrimSpace(stderr.String())
+	firstLine, _, _ := strings.Cut(output, "\n")
+	firstLine = strings.TrimSpace(firstLine)
 
-	var firstLine string
-	if len(stderrBytes) > 0 {
-		lines := strings.SplitN(string(stderrBytes), "\n", 2)
-		firstLine = lines[0]
+	// running out of time is expected for quick checks, go with whatever ffmpeg found so far
+	if runErr == nil || ctx.Err() != nil {
+		return firstLine, nil
 	}
 
-	if ctx.Err() != nil {
-		return firstLine, ctx.Err()
+	if isCorruptExit(runErr, output) {
+		if firstLine == "" {
+			firstLine = "ffmpeg: " + runErr.Error()
+		}
+		return firstLine, nil
 	}
 
-	return firstLine, runErr
+	if firstLine != "" {
+		return "", fmt.Errorf("ffmpeg: %w: %s", runErr, firstLine)
+	}
+	return "", fmt.Errorf("ffmpeg: %w", runErr)
+}
+
+// isCorruptExit tells a file ffmpeg can't decode apart from ffmpeg failing for some other
+// reason (missing, killed, permissions, no gpu). anything unexpected is not the file's fault,
+// since a bad file gets deleted.
+func isCorruptExit(err error, output string) bool {
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		return false
+	}
+	// windows keeps the whole 32 bit exit code, everything else only gets the low byte
+	switch exitErr.ExitCode() & 0xff {
+	case ffmpegExitErrorRate, ffmpegExitInvalidData:
+		return true
+	case 1:
+		// older ffmpeg versions exit 1 for everything, so go by the last thing it said
+		return strings.HasSuffix(output, "Invalid data found when processing input")
+	}
+	return false
 }
 
 type BadFile struct {

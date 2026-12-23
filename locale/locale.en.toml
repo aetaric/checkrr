@@ -122,6 +122,14 @@ other = "Error closing {{.Path}}: {{.Error}}"
 description = "ffprobe ran out of time reading a file. Not treated as a bad file"
 other = "ffprobe timed out reading {{.Path}} after {{.Seconds}}s. Skipping it, it will be checked again next run (slow storage or a busy disk?)"
 
+[CheckDebugFFmpegQuick]
+description = "Debug Logging: starting an ffmpeg quick check"
+other = "Running FFmpeg, Quick {{.Seconds}} Seconds"
+
+[CheckFFmpegHwaccelMismatch]
+description = "ffmpeg found a problem using hardware decoding, but software decoding was fine. Not treated as a bad file"
+other = "ffmpeg reported a problem with {{.Path}} using hardware decoding, but software decoding is fine. Not treating it as a bad file: {{.Error}}"
+
 [CheckPermissionDenied]
 description = "checkrr is not allowed to read a file or folder"
 other = "checkrr does not have permission to read {{.Path}}: {{.Error}}. Fix the owner or permissions for the user checkrr runs as"

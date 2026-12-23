@@ -94,7 +94,7 @@ Bad files get checked again every run until they pass. They also stay in the Bad
 * `ffmpeg-quick`: decodes the first `ffmpeg-quick-seconds` seconds of the file and looks for errors.
 * `ffmpeg-full`: decodes the entire file. This is the most thorough check, but it is very slow on a large library.
 
-If you turn on either of the ffmpeg checks, leave `ffprobe` on as well. If ffmpeg can't open the file at all, checkrr only logs an error and won't mark the file as bad. ffprobe will catch those first. If you don't enable any of these, checkrr will default to ffprobe.
+If you don't enable any of these, checkrr will default to ffprobe.
 
 The file hash isn't a corruption check. It's only there for speed. Once a file passes, checkrr stores the hash and skips the file on future runs unless the hash changes. This does mean that turning on `ffmpeg-full` later won't recheck files that have already passed.
 
@@ -129,6 +129,7 @@ A few things also behave differently than they used to:
 * The reason for files that ffprobe can't read is now the actual error from ffprobe instead of `data problem`.
 * If ffprobe takes more than 30 seconds on a file, checkrr skips it and tries again next run. It used to count as a bad file.
 * Sonarr only searches for the episodes that were in the bad file now, not the entire series.
+* Files that ffmpeg can't open or mostly can't decode are now treated as bad. Older versions only logged an error for these, so checkrr may find (and replace) files it missed before.
 * Files that fail an ffmpeg check are now checked again every run. Older versions stored the hash for these as if they had passed, so anything that failed before you upgraded will still be skipped. You can find those in the Bad Files table, or start with a new database if you'd rather have checkrr go through everything again.
 
 ## Building
