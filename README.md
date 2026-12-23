@@ -10,7 +10,7 @@ I've been running a media library since 2013, migrating my library between both 
 Checkrr runs various checks (ffprobe, magic number, mimetype, and file hash on subsequent runs to drastically improve speed) on the path you specify as `checkpath` in the config. 
 
 * If the file passes inspection, the hash is recorded in a bbolt flatfile DB so future runs are insanely fast on large libraries. 
-* If the file fails any check checkrr will connect to sonarr and/or radarr for the file, remove it, and request a new version via the correct system (assuming they are enabled... you could just run checkrr in a no-op state by setting `sonarr.process: false` and `radarr.process: false` in the config and then egrep the output like so `checkrr check | egrep "Hash Mismatch|not a recognized file type"` for environments that do not run either of these.)
+* If the file fails any check checkrr will connect to sonarr and/or radarr for the file, remove it, and request a new version via the correct system (assuming they are enabled... if you don't run either of these, or only want a report, set `process: false` on each arr in the config and see [After a run](#after-a-run) for how to list the bad files.)
 
 ## Screenshots
 ![Idle screenshot](./screenshots/Idle.png?raw=true)
@@ -73,11 +73,63 @@ services:
 ### unRAID using mrslaw's community applications repo
 Please note the Additional Requirements on the details screen prior to pressing install. mrslaw has all the commands you need to run there.
 
+## After a run
+checkrr prints a table of stats when a run finishes. It's only counts, so a corrupt file and a clean file can look the same there. To see which files are actually bad, you have a few options:
+
+* The Bad Files table in the webui. It has the path, the reason the file failed, and which arr service it was sent to (if any). You need the `webserver` section in your config for this. Please note that the webui goes away when checkrr exits, so it's not much use with `--run-once`.
+* The CSV file, if you set `csvfile` in the config. Each line is the path and the service it was sent to, or `unknown` if nothing took it. checkrr appends to this file, so anything that is still bad on the next run will be in there again.
+* Notifications. Add `problemdetected` to the `notificationtypes` of whatever service you use.
+* egrep the output. This only works if you aren't using any arr services: `checkrr -c /etc/checkrr.yaml -o | egrep "Couldn't find a target|does not have permission"`
+
+### What happens to bad files
+If the file belongs to an arr service with `process: true`, checkrr tells that service to delete the file and search for a new one. Yes, this deletes the file from your disk. If you set `blocklist: true` on that arr, checkrr will also mark the release as failed so you don't just get the same bad release again.
+
+If none of your arr services handle that path (or they are set to `process: false`), checkrr will only report the file. It won't touch it, you'll need to fix that one yourself. The same goes for files checkrr doesn't have permission to read. Those are never sent to an arr, since a new copy would likely have the same problem. Fix the owner or permissions instead.
+
+Bad files get checked again every run until they pass. They also stay in the Bad Files table until you remove them, even if the file has since been replaced. Removing a row from the table does not delete the file.
+
+### What do the checks actually do?
+* magic number and mimetype: always on. Makes sure the file is something checkrr recognizes. This won't tell you if a video is corrupt halfway through.
+* `ffprobe`: reads the headers and stream info. It's fast and catches things like incomplete downloads, but it doesn't decode the whole file. `removevideo`, `removeaudio`, `removelang`, and `requireaudio` all need this turned on.
+* `ffmpeg-quick`: decodes the first `ffmpeg-quick-seconds` seconds of the file and looks for errors.
+* `ffmpeg-full`: decodes the entire file. This is the most thorough check, but it is very slow on a large library.
+
+If you turn on either of the ffmpeg checks, leave `ffprobe` on as well. If ffmpeg can't open the file at all, checkrr only logs an error and won't mark the file as bad. ffprobe will catch those first. If you don't enable any of these, checkrr will default to ffprobe.
+
+The file hash isn't a corruption check. It's only there for speed. Once a file passes, checkrr stores the hash and skips the file on future runs unless the hash changes. This does mean that turning on `ffmpeg-full` later won't recheck files that have already passed.
+
+If you are wondering how this is different from running `ffmpeg -v error` yourself, `ffmpeg-full` does exactly that. checkrr just does it for your whole library on a schedule, skips what it has already checked, and gets the bad files replaced for you.
+
+### What do the stats mean?
+* Files Checked: every file checkrr looked at, minus anything you ignore in the config.
+* Hash Matches: files that passed on a previous run and haven't changed. These are skipped.
+* Hashes Mismatched: files that changed since they last passed. These are checked again.
+* Submitted to Sonarr/Radarr/Lidarr: bad files that were sent to that service.
+* Video Files and Audio Files: what was checked this run, good or bad.
+* Text or Other Files: text, images, and documents. These are skipped.
+* Unknown Files: files checkrr couldn't recognize. These are treated as bad.
+
 ## Upgrading to 3.1 or newer
 checkrr > 3.1 has changed the way arr services are handled. Please review the example config and bring your config into compliance prior to running checkrr. With the 3.1 release checkrr supports having multiple of each arr service. So you could have 3 sonarr instances connected. Each arr config under `arr:` has a `service` key to tell checkrr what service type it is. This can be set to `sonarr`, `radarr`, or `lidarr`. Please note that if you are running on docker, you will likely want to setup path mappings for each service. checkrr will attempt to translate the paths that the arr services see when working with their APIs.
 
 ## Upgrading to 3.5 or newer
 checkrr > 3.5 has changed the way logging is handled. Please review the example config and bring your config into compliance prior to running checkrr. Generally you can get away with not including a logging section and you will only get a nagging warning about using the default fallback logger. You *do* need to specify a language, as of the time of writing, only en-us is supported, but anyone is free to provide good translations if you happen to be a native or professional speaker. The language option is in the example config.
+
+## Upgrading to 3.7 or newer
+You don't need to change your config for checkrr > 3.7, everything new is off by default. Please review the example config if you want to use any of it:
+
+* `blocklist` on each arr service marks the release as failed so the same bad release isn't grabbed again. The download has to still be in that service's history for this to work.
+* `problemdetected` is a new notification type. It's sent for any bad file and includes the reason, even if no arr service handles the file. `reacquire` is only sent when one does.
+* `bundle` on each notification service sends one summary per notification type at the end of the run instead of one notification per file.
+* `ffmpeg-hwaccel`, `ffmpeg-hwaccel-device`, and `ffmpeg-hwaccel-output-format` let ffmpeg use your GPU. `ffmpeg-hwaccel` should be one of: none amf opencl vaapi vdpau vulkan cuda qsv
+
+A few things also behave differently than they used to:
+
+* Files and folders checkrr can't read due to permissions now show up as bad files with the reason `permission denied`. You may see some new entries after upgrading because of this. They are not sent to your arr services.
+* The reason for files that ffprobe can't read is now the actual error from ffprobe instead of `data problem`.
+* If ffprobe takes more than 30 seconds on a file, checkrr skips it and tries again next run. It used to count as a bad file.
+* Sonarr only searches for the episodes that were in the bad file now, not the entire series.
+* Files that fail an ffmpeg check are now checked again every run. Older versions stored the hash for these as if they had passed, so anything that failed before you upgraded will still be skipped. You can find those in the Bad Files table, or start with a new database if you'd rather have checkrr go through everything again.
 
 ## Building
 See [CONTRIBUTING.md](CONTRIBUTING.md)
