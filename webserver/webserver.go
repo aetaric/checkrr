@@ -143,7 +143,7 @@ func createServer(w *Webserver) *gin.Engine {
 				"Port": w.Port,
 			},
 		})
-		checkrrLogger.Infof(message)
+		checkrrLogger.Info(message)
 		err := router.RunTLS(fmt.Sprintf(":%v", w.Port), w.cert, w.key)
 		if err != nil {
 			message := localizer.MustLocalize(&i18n.LocalizeConfig{

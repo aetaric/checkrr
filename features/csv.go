@@ -28,7 +28,7 @@ func (c *CSV) Open() {
 				"Error": err.Error(),
 			},
 		})
-		c.Log.WithFields(log.Fields{"startup": true}).Fatalf(message)
+		c.Log.WithFields(log.Fields{"startup": true}).Fatal(message)
 	}
 	c.fileWriter = csv.NewWriter(c.fileHandle)
 }

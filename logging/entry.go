@@ -39,17 +39,17 @@ func (entry *Entry) Fatal(args ...interface{}) {
 		if len(args) == 1 {
 			logger.WithFields(entry.Data).Warn(args[0])
 		} else {
-			logger.WithFields(entry.Data).Warn(args)
+			logger.WithFields(entry.Data).Warn(args...)
 		}
 	}
-	entry.Loggers.LastResort.Fatal(args)
+	entry.Loggers.LastResort.Fatal(args...)
 }
 
 func (entry *Entry) Fatalf(format string, args ...interface{}) {
 	for _, logger := range entry.Loggers.loggers {
-		logger.WithFields(entry.Data).Warnf(format, args)
+		logger.WithFields(entry.Data).Warnf(format, args...)
 	}
-	entry.Loggers.LastResort.Fatalf(format, args)
+	entry.Loggers.LastResort.Fatalf(format, args...)
 }
 
 func (entry *Entry) Info(args ...interface{}) {
@@ -57,14 +57,14 @@ func (entry *Entry) Info(args ...interface{}) {
 		if len(args) == 1 {
 			logger.WithFields(entry.Data).Info(args[0])
 		} else {
-			logger.WithFields(entry.Data).Info(args)
+			logger.WithFields(entry.Data).Info(args...)
 		}
 	}
 }
 
 func (entry *Entry) Infof(format string, args ...interface{}) {
 	for _, logger := range entry.Loggers.loggers {
-		logger.WithFields(entry.Data).Infof(format, args)
+		logger.WithFields(entry.Data).Infof(format, args...)
 	}
 }
 
@@ -73,14 +73,14 @@ func (entry *Entry) Warn(args ...interface{}) {
 		if len(args) == 1 {
 			logger.WithFields(entry.Data).Warn(args[0])
 		} else {
-			logger.WithFields(entry.Data).Warn(args)
+			logger.WithFields(entry.Data).Warn(args...)
 		}
 	}
 }
 
 func (entry *Entry) Warnf(format string, args ...interface{}) {
 	for _, logger := range entry.Loggers.loggers {
-		logger.WithFields(entry.Data).Warnf(format, args)
+		logger.WithFields(entry.Data).Warnf(format, args...)
 	}
 }
 
@@ -89,14 +89,14 @@ func (entry *Entry) Debug(args ...interface{}) {
 		if len(args) == 1 {
 			logger.WithFields(entry.Data).Debug(args[0])
 		} else {
-			logger.WithFields(entry.Data).Debug(args)
+			logger.WithFields(entry.Data).Debug(args...)
 		}
 	}
 }
 
 func (entry *Entry) Debugf(format string, args ...interface{}) {
 	for _, logger := range entry.Loggers.loggers {
-		logger.WithFields(entry.Data).Debugf(format, args)
+		logger.WithFields(entry.Data).Debugf(format, args...)
 	}
 }
 
@@ -105,13 +105,13 @@ func (entry *Entry) Error(args ...interface{}) {
 		if len(args) == 1 {
 			logger.WithFields(entry.Data).Error(args[0])
 		} else {
-			logger.WithFields(entry.Data).Error(args)
+			logger.WithFields(entry.Data).Error(args...)
 		}
 	}
 }
 
 func (entry *Entry) Errorf(format string, args ...interface{}) {
 	for _, logger := range entry.Loggers.loggers {
-		logger.WithFields(entry.Data).Errorf(format, args)
+		logger.WithFields(entry.Data).Errorf(format, args...)
 	}
 }

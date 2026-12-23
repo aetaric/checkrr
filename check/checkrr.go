@@ -237,7 +237,7 @@ func (c *Checkrr) Run() {
 						"Path": path,
 					},
 				})
-				c.Logger.Warnf(message)
+				c.Logger.Warn(message)
 				return err // we need to return here. we will fail all checks otherwise.
 			}
 			if !d.IsDir() {
@@ -583,7 +583,7 @@ func (c *Checkrr) checkFile(path string) {
 				data, buf, err = nil, nil, nil
 				return
 			}
-			c.Logger.WithFields(log.Fields{"Format": data.Format.FormatLongName, "Type": detectedFileType, "FFProbe": true}).Infof(data.Format.Filename)
+			c.Logger.WithFields(log.Fields{"Format": data.Format.FormatLongName, "Type": detectedFileType, "FFProbe": true}).Info(data.Format.Filename)
 
 			c.Logger.Debug(data.Format.FormatName)
 

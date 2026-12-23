@@ -84,7 +84,7 @@ func (t *Telegram) Connect() bool {
 						"ChatID": t.chatid,
 					},
 				})
-				t.Log.Infof(message)
+				t.Log.Info(message)
 				break
 			}
 		}

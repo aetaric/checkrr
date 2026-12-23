@@ -152,17 +152,17 @@ func (logger Log) Fatal(args ...interface{}) {
 		if len(args) == 1 {
 			logInstance.Warn(args[0])
 		} else {
-			logInstance.Warn(args)
+			logInstance.Warn(args...)
 		}
 	}
-	logger.LastResort.Fatal(args)
+	logger.LastResort.Fatal(args...)
 }
 
 func (logger Log) Fatalf(format string, args ...interface{}) {
 	for _, logInstance := range logger.loggers {
-		logInstance.Warnf(format, args)
+		logInstance.Warnf(format, args...)
 	}
-	logger.LastResort.Fatalf(format, args)
+	logger.LastResort.Fatalf(format, args...)
 }
 
 func (logger Log) Info(args ...interface{}) {
@@ -170,14 +170,14 @@ func (logger Log) Info(args ...interface{}) {
 		if len(args) == 1 {
 			logInstance.Info(args[0])
 		} else {
-			logInstance.Info(args)
+			logInstance.Info(args...)
 		}
 	}
 }
 
 func (logger Log) Infof(format string, args ...interface{}) {
 	for _, logInstance := range logger.loggers {
-		logInstance.Infof(format, args)
+		logInstance.Infof(format, args...)
 	}
 }
 
@@ -186,14 +186,14 @@ func (logger Log) Warn(args ...interface{}) {
 		if len(args) == 1 {
 			logInstance.Warn(args[0])
 		} else {
-			logInstance.Warn(args)
+			logInstance.Warn(args...)
 		}
 	}
 }
 
 func (logger Log) Warnf(format string, args ...interface{}) {
 	for _, logInstance := range logger.loggers {
-		logInstance.Warnf(format, args)
+		logInstance.Warnf(format, args...)
 	}
 }
 
@@ -202,14 +202,14 @@ func (logger Log) Debug(args ...interface{}) {
 		if len(args) == 1 {
 			logInstance.Debug(args[0])
 		} else {
-			logInstance.Debug(args)
+			logInstance.Debug(args...)
 		}
 	}
 }
 
 func (logger Log) Debugf(format string, args ...interface{}) {
 	for _, logInstance := range logger.loggers {
-		logInstance.Debugf(format, args)
+		logInstance.Debugf(format, args...)
 	}
 }
 
@@ -218,14 +218,14 @@ func (logger Log) Error(args ...interface{}) {
 		if len(args) == 1 {
 			logInstance.Error(args[0])
 		} else {
-			logInstance.Error(args)
+			logInstance.Error(args...)
 		}
 	}
 }
 
 func (logger Log) Errorf(format string, args ...interface{}) {
 	for _, logInstance := range logger.loggers {
-		logInstance.Errorf(format, args)
+		logInstance.Errorf(format, args...)
 	}
 }
 
@@ -234,17 +234,17 @@ func (logger Log) Panic(args ...interface{}) {
 		if len(args) == 1 {
 			logInstance.Warn(args[0])
 		} else {
-			logInstance.Warn(args)
+			logInstance.Warn(args...)
 		}
 	}
-	logger.LastResort.Panic(args)
+	logger.LastResort.Panic(args...)
 }
 
 func (logger Log) Panicf(format string, args ...interface{}) {
 	for _, logInstance := range logger.loggers {
-		logInstance.Warnf(format, args)
+		logInstance.Warnf(format, args...)
 	}
-	logger.LastResort.Panicf(format, args)
+	logger.LastResort.Panicf(format, args...)
 }
 
 func (logger Log) Println(args ...interface{}) {
@@ -252,13 +252,13 @@ func (logger Log) Println(args ...interface{}) {
 		if len(args) == 1 {
 			logInstance.Println(args[0])
 		} else {
-			logInstance.Println(args)
+			logInstance.Println(args...)
 		}
 	}
 }
 
 func (logger Log) Printf(format string, args ...interface{}) {
 	for _, logInstance := range logger.loggers {
-		logInstance.Printf(format, args)
+		logInstance.Printf(format, args...)
 	}
 }
