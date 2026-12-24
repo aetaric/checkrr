@@ -90,7 +90,7 @@ Bad files get checked again every run until they pass. They also stay in the Bad
 
 ### What do the checks actually do?
 * magic number and mimetype: always on. Makes sure the file is something checkrr recognizes. This won't tell you if a video is corrupt halfway through.
-* `ffprobe`: reads the headers and stream info. It's fast and catches things like incomplete downloads, but it doesn't decode the whole file. `removevideo`, `removeaudio`, `removelang`, and `requireaudio` all need this turned on.
+* `ffprobe`: reads the headers and stream info. It's fast and catches things like incomplete downloads, but it doesn't decode the whole file. `removevideo`, `removeaudio`, `removelang`, `removesubtitle`, and `requireaudio` all need this turned on.
 * `ffmpeg-quick`: decodes the first `ffmpeg-quick-seconds` seconds of the file and looks for errors.
 * `ffmpeg-full`: decodes the entire file. This is the most thorough check, but it is very slow on a large library.
 
@@ -122,6 +122,7 @@ You don't need to change your config for checkrr > 3.7, everything new is off by
 * `problemdetected` is a new notification type. It's sent for any bad file and includes the reason, even if no arr service handles the file. `reacquire` is only sent when one does.
 * `bundle` on each notification service sends one summary per notification type at the end of the run instead of one notification per file.
 * `ffmpeg-hwaccel`, `ffmpeg-hwaccel-device`, and `ffmpeg-hwaccel-output-format` let ffmpeg use your GPU. `ffmpeg-hwaccel` should be one of: none amf opencl vaapi vdpau vulkan cuda qsv
+* `removesubtitle` treats videos with embedded subtitles in the formats you list as bad. Set it to `webvtt` if Plex fails to play files with WebVTT subtitles. This won't recheck files that have already passed.
 
 A few things also behave differently than they used to:
 

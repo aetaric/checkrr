@@ -58,6 +58,7 @@ type Checkrr struct {
 	removeVideo               []string
 	removeAudio               []string
 	removeLang                []string
+	removeSubtitle            []string
 	ignoreHidden              bool
 	requireAudio              bool
 	ffProbe                   bool
@@ -111,6 +112,7 @@ func (c *Checkrr) Run() {
 	c.removeVideo = c.config.Strings("removevideo")
 	c.removeAudio = c.config.Strings("removeaudio")
 	c.removeLang = c.config.Strings("removelang")
+	c.removeSubtitle = c.config.Strings("removesubtitle")
 	c.ignoreHidden = c.config.Bool("ignorehidden")
 	c.requireAudio = c.config.Bool("requireaudio")
 	c.ffMpegFull = c.config.Bool("ffmpeg-full")
@@ -146,6 +148,15 @@ func (c *Checkrr) Run() {
 				MessageID: "CheckFFProbeDisabled",
 				TemplateData: map[string]interface{}{
 					"Option": "removelang",
+				},
+			})
+			c.Logger.Warn(message)
+		}
+		if len(c.removeSubtitle) > 0 {
+			message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+				MessageID: "CheckFFProbeDisabled",
+				TemplateData: map[string]interface{}{
+					"Option": "removesubtitle",
 				},
 			})
 			c.Logger.Warn(message)
@@ -658,6 +669,20 @@ func (c *Checkrr) checkFile(path string) {
 							})
 							c.Logger.WithFields(log.Fields{"Format": data.Format.FormatLongName, "Type": detectedFileType, "FFProbe": true, "Codec": stream.CodecName, "Language": "unknown"}).Warn(message)
 							//c.deleteFile(path, audio lang)
+						}
+					}
+					for _, codec := range c.removeSubtitle {
+						// ffprobe's names are lowercase, but people will write WebVTT
+						if stream.CodecType == "subtitle" && strings.EqualFold(stream.CodecName, codec) {
+							message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+								MessageID: "CheckFormatDetected",
+								TemplateData: map[string]interface{}{
+									"Codec": stream.CodecName,
+								},
+							})
+							c.Logger.WithFields(log.Fields{"Format": data.Format.FormatLongName, "Type": detectedFileType, "FFProbe": true, "Codec": stream.CodecName}).Info(message)
+							c.deleteFile(path, "subtitle codec")
+							return
 						}
 					}
 				}

@@ -28,6 +28,8 @@ checkrr:
     - unknown
   removeaudio:
     - "DTS - 5.1"
+  removesubtitle: # embedded subtitles only. uses ffprobe's codec names, so srt is "subrip"
+    - "webvtt"
   ignoreexts:
     - .txt
     - .nfo
