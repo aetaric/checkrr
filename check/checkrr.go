@@ -628,7 +628,7 @@ func (c *Checkrr) checkFile(path string) {
 							message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 								MessageID: "CheckFormatDetected",
 								TemplateData: map[string]interface{}{
-									"Codec": data.FirstVideoStream().CodecName,
+									"Codec": stream.CodecName,
 								},
 							})
 							c.Logger.WithFields(log.Fields{"Format": data.Format.FormatLongName, "Type": detectedFileType, "FFProbe": true, "Codec": stream.CodecName}).Info(message)
@@ -641,7 +641,7 @@ func (c *Checkrr) checkFile(path string) {
 							message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 								MessageID: "CheckFormatDetected",
 								TemplateData: map[string]interface{}{
-									"Codec": data.FirstAudioStream().CodecName,
+									"Codec": stream.CodecName,
 								},
 							})
 							c.Logger.WithFields(log.Fields{"Format": data.Format.FormatLongName, "Type": detectedFileType, "FFProbe": true, "Codec": stream.CodecName}).Info(message)
@@ -696,7 +696,7 @@ func (c *Checkrr) checkFile(path string) {
 								message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 									MessageID: "CheckFormatDetected",
 									TemplateData: map[string]interface{}{
-										"Codec": data.FirstAudioStream().CodecName,
+										"Codec": stream.CodecName,
 									},
 								})
 								c.Logger.WithFields(log.Fields{"Format": data.Format.FormatLongName, "Type": detectedFileType, "FFProbe": true, "Codec": stream.CodecName}).Info(message)
