@@ -11,11 +11,31 @@ import Button from '@mui/material/Button';
 import DeleteIcon from '@mui/icons-material/Delete';
 import Typography from '@mui/material/Typography';
 
+// size and runtime are missing on files recorded before 3.7, or when checkrr couldn't tell
+function formatSize(bytes) {
+  if (!bytes) return '';
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let i = 0;
+  while (bytes >= 1024 && i < units.length - 1) {
+    bytes /= 1024;
+    i++;
+  }
+  return `${i === 0 ? bytes : bytes.toFixed(1)} ${units[i]}`;
+}
+
+function formatRuntime(seconds) {
+  if (!seconds) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${Math.floor(seconds / 3600)}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
+}
+
 const columns = [
   { field: 'id', headerName: 'ID', flex: 0.05, },
   { field: 'date', headerName: 'Date Added', flex: 0.15},
   { field: 'path', headerName: 'Path', flex: 1},
   { field: 'ext', headerName: 'File Extension', flex: 0.15,},
+  { field: 'size', headerName: 'Size', type: 'number', flex: 0.13, valueFormatter: ({ value }) => formatSize(value)},
+  { field: 'runtime', headerName: 'Est. Runtime', type: 'number', flex: 0.13, valueFormatter: ({ value }) => formatRuntime(value)},
   { field: 'reason', headerName: 'Reason', flex: 0.15},
   { field: 'reacquire', headerName: 'Reacquired', flex: 0.15},
   { field: 'service', headerName: 'Service', flex: 0.13},
@@ -58,6 +78,8 @@ export default function DataTable() {
           path: l.Path,
           reason: l.Data.reason,
           ext: l.Data.fileExt,
+          size: l.Data.size,
+          runtime: l.Data.runtime,
           reacquire: l.Data.reacquire,
           service: l.Data.service,
         })) ?? [];

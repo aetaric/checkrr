@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -838,6 +839,10 @@ func (c *Checkrr) checkFile(path string) {
 }
 
 func (c *Checkrr) deleteFile(path string, reason string) {
+	// get these now, the file is gone once an arr has handled it
+	size := fileSize(path)
+	runtime := probeRuntime(path)
+
 	title := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 		MessageID: "NotificationsReacquireTitle",
 	})
@@ -854,7 +859,7 @@ func (c *Checkrr) deleteFile(path string, reason string) {
 			c.notifications.Notify(title, desc, "reacquire", path)
 			c.Stats.SonarrSubmissions++
 			c.Stats.Write("Sonarr", c.Stats.SonarrSubmissions)
-			c.recordBadFile(path, "sonarr", reason)
+			c.recordBadFile(path, "sonarr", reason, size, runtime)
 			c.notifyProblem(path, reason, "sonarr")
 			return
 		}
@@ -872,7 +877,7 @@ func (c *Checkrr) deleteFile(path string, reason string) {
 			c.notifications.Notify(title, desc, "reacquire", path)
 			c.Stats.RadarrSubmissions++
 			c.Stats.Write("Radarr", c.Stats.RadarrSubmissions)
-			c.recordBadFile(path, "radarr", reason)
+			c.recordBadFile(path, "radarr", reason, size, runtime)
 			c.notifyProblem(path, reason, "radarr")
 			return
 		}
@@ -890,7 +895,7 @@ func (c *Checkrr) deleteFile(path string, reason string) {
 			c.notifications.Notify(title, desc, "reacquire", path)
 			c.Stats.LidarrSubmissions++
 			c.Stats.Write("Lidarr", c.Stats.LidarrSubmissions)
-			c.recordBadFile(path, "lidarr", reason)
+			c.recordBadFile(path, "lidarr", reason, size, runtime)
 			c.notifyProblem(path, reason, "lidarr")
 			return
 		}
@@ -902,7 +907,7 @@ func (c *Checkrr) deleteFile(path string, reason string) {
 		},
 	})
 	c.Logger.WithFields(log.Fields{"Unknown File": true}).Info(message)
-	c.recordBadFile(path, "unknown", reason)
+	c.recordBadFile(path, "unknown", reason, size, runtime)
 	c.notifyProblem(path, reason, "")
 }
 
@@ -953,7 +958,7 @@ func (c *Checkrr) reportPermissionProblem(path string, err error) {
 		},
 	})
 	c.Logger.WithFields(log.Fields{"Permissions": false}).Warn(message)
-	c.recordBadFile(path, "unknown", "permission denied")
+	c.recordBadFile(path, "unknown", "permission denied", fileSize(path), 0)
 
 	title := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 		MessageID: "NotificationsProblemTitle",
@@ -1016,7 +1021,30 @@ func shortReason(reason string) string {
 	return short
 }
 
-func (c *Checkrr) recordBadFile(path string, fileType string, reason string) {
+// fileSize returns the size of a file in bytes, or 0 if it can't be read or isn't a file
+func fileSize(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return 0
+	}
+	return info.Size()
+}
+
+// probeRuntime returns how long ffprobe thinks a file is in seconds, or 0 if it can't tell.
+// it's only an estimate for a bad file: usually what the header says it should be, not how
+// much of it plays. this runs even with ffprobe checks off, since it's only for reporting
+func probeRuntime(path string) int64 {
+	ctx, cancel := context.WithTimeout(context.Background(), ffprobeTimeout)
+	defer cancel()
+	data, err := ffprobe.ProbeURL(ctx, path)
+	if err != nil || data.Format == nil || data.Format.DurationSeconds <= 0 {
+		return 0
+	}
+	// anything under a second still counts as 1, since 0 means unknown
+	return int64(math.Max(1, math.Round(data.Format.DurationSeconds)))
+}
+
+func (c *Checkrr) recordBadFile(path string, fileType string, reason string, size int64, runtime int64) {
 
 	bad := BadFile{}
 	if fileType != "unknown" {
@@ -1029,6 +1057,8 @@ func (c *Checkrr) recordBadFile(path string, fileType string, reason string) {
 	bad.FileExt = filepath.Ext(path)
 	bad.Date = time.Now().UTC().Unix() // put this in UTC for the webui to render in local later
 	bad.Reason = reason
+	bad.Size = size
+	bad.Runtime = runtime
 
 	err := c.DB.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte("Checkrr-files"))
@@ -1051,7 +1081,7 @@ func (c *Checkrr) recordBadFile(path string, fileType string, reason string) {
 	}
 	if len(c.config.String("csvfile")) > 0 {
 		log.Debug("writing bad file to csv")
-		c.csv.Write(path, fileType)
+		c.csv.Write(path, fileType, size, runtime)
 	}
 }
 
@@ -1244,6 +1274,8 @@ type BadFile struct {
 	Service   string `json:"service"`
 	Date      int64  `json:"date"`
 	Reason    string `json:"reason"`
+	Size      int64  `json:"size,omitempty"`    // bytes. missing if unknown, or recorded before 3.7
+	Runtime   int64  `json:"runtime,omitempty"` // estimated, in seconds. missing if unknown
 }
 
 // registerMatchers adds checkrr's own matchers to filetype.

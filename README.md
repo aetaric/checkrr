@@ -76,10 +76,12 @@ Please note the Additional Requirements on the details screen prior to pressing 
 ## After a run
 checkrr prints a table of stats when a run finishes. It's only counts, so a corrupt file and a clean file can look the same there. To see which files are actually bad, you have a few options:
 
-* The Bad Files table in the webui. It has the path, the reason the file failed, and which arr service it was sent to (if any). You need the `webserver` section in your config for this. Please note that the webui goes away when checkrr exits, so it's not much use with `--run-once`.
-* The CSV file, if you set `csvfile` in the config. Each line is the path and the service it was sent to, or `unknown` if nothing took it. checkrr appends to this file, so anything that is still bad on the next run will be in there again.
+* The Bad Files table in the webui. It has the path, size, estimated runtime, the reason the file failed, and which arr service it was sent to (if any). You need the `webserver` section in your config for this. Please note that the webui goes away when checkrr exits, so it's not much use with `--run-once`.
+* The CSV file, if you set `csvfile` in the config. Each line is the path, the service it was sent to (or `unknown` if nothing took it), the size in bytes, and the estimated runtime in seconds. checkrr appends to this file, so anything that is still bad on the next run will be in there again.
 * Notifications. Add `problemdetected` to the `notificationtypes` of whatever service you use.
 * egrep the output. This only works if you aren't using any arr services: `checkrr -c /etc/checkrr.yaml -o | egrep "Couldn't find a target|does not have permission"`
+
+The runtime is what ffprobe says the file should be, so a 45 minute episode that is only 100MB is probably an incomplete download. Size or runtime will be blank if checkrr can't tell, which is common for the runtime of badly damaged files.
 
 ### What happens to bad files
 If the file belongs to an arr service with `process: true`, checkrr tells that service to delete the file and search for a new one. Yes, this deletes the file from your disk. If you set `blocklist: true` on that arr, checkrr will also mark the release as failed so you don't just get the same bad release again.
@@ -126,6 +128,8 @@ You don't need to change your config for checkrr > 3.7, everything new is off by
 
 A few things also behave differently than they used to:
 
+* The CSV file has two new columns at the end, size in bytes and estimated runtime in seconds. checkrr appends to your existing file, so older lines will still only have two columns. Start a new file if whatever reads it is picky about that.
+* The Bad Files table in the webui has the same two columns. They will be blank for files that were recorded before you upgraded.
 * Files and folders checkrr can't read due to permissions now show up as bad files with the reason `permission denied`. You may see some new entries after upgrading because of this. They are not sent to your arr services.
 * The reason for files that ffprobe can't read is now the actual error from ffprobe instead of `data problem`.
 * If ffprobe takes more than 30 seconds on a file, checkrr skips it and tries again next run. It used to count as a bad file.
