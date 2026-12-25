@@ -35,7 +35,7 @@ func (d *DiscordWebhook) Connect() bool {
 		if len(matches) == 3 {
 			id, _ := strconv.ParseUint(matches[1], 10, 64)
 			client := webhook.New(discordsnowflake.ID(id), matches[2])
-			d.Client = &client
+			d.Client = client
 			d.Connected = true
 			message := d.Localizer.MustLocalize(&i18n.LocalizeConfig{
 				MessageID: "NotificationsDiscordConnect",
@@ -67,9 +67,8 @@ func (d DiscordWebhook) Notify(title string, description string, notifType strin
 			}
 		}
 		if allowed {
-			embed := discord.NewEmbedBuilder().SetDescription(description).SetTitle(title).Build()
-			client := *d.Client
-			_, err := client.CreateEmbeds([]discord.Embed{embed})
+			embed := discord.Embed{Title: title, Description: description}
+			_, err := d.Client.CreateEmbeds([]discord.Embed{embed})
 			return err == nil
 		}
 	}

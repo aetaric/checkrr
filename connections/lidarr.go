@@ -164,7 +164,7 @@ func (l *Lidarr) blocklistFile(artistID int64, albumID int64, fileID int64, arrP
 		return
 	}
 
-	if err := l.markFailed(grab.ID); err != nil {
+	if err := l.server.Fail(grab.ID); err != nil {
 		l.logBlocklistError(err)
 		return
 	}
@@ -176,18 +176,6 @@ func (l *Lidarr) blocklistFile(artistID int64, albumID int64, fileID int64, arrP
 		},
 	})
 	l.Log.Info(message)
-}
-
-// markFailed marks a history item as failed. current lidarr takes the id in the path
-// like sonarr and radarr do, but starr's Fail posts it as a form body (older lidarr api),
-// so try the path first and fall back to starr
-func (l *Lidarr) markFailed(historyID int64) error {
-	var output interface{}
-	req := starr.Request{URI: path.Join(lidarr.APIver, "history", "failed", starr.Str(historyID))}
-	if err := l.server.PostInto(context.Background(), req, &output); err == nil {
-		return nil
-	}
-	return l.server.Fail(historyID)
 }
 
 func (l *Lidarr) logBlocklistError(err error) {
