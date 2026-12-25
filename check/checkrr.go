@@ -1321,7 +1321,7 @@ func runFFmpeg(ctx context.Context, args []string, stdout io.Writer) (string, er
 	cmd.Stderr = &stderr
 
 	runErr := cmd.Run()
-	output := strings.TrimSpace(stderr.String())
+	output := dropNullMuxerErrors(stderr.String())
 	firstLine, _, _ := strings.Cut(output, "\n")
 	firstLine = strings.TrimSpace(firstLine)
 
@@ -1341,6 +1341,27 @@ func runFFmpeg(ctx context.Context, args []string, stdout io.Writer) (string, er
 		return "", fmt.Errorf("ffmpeg: %w: %s", runErr, firstLine)
 	}
 	return "", fmt.Errorf("ffmpeg: %w", runErr)
+}
+
+// dropNullMuxerErrors removes anything the null muxer complained about. We throw the output
+// away, so it doesn't matter if a couple frames share a timestamp. The file is still fine.
+func dropNullMuxerErrors(output string) string {
+	var kept []string
+	dropped := false
+	for _, line := range strings.Split(output, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "Last message repeated") {
+			// this belongs to the line before it
+			if dropped {
+				continue
+			}
+		} else {
+			dropped = strings.HasPrefix(line, "[null @ ")
+		}
+		if !dropped {
+			kept = append(kept, line)
+		}
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
 // isCorruptExit tells a file ffmpeg can't decode apart from ffmpeg failing for some other

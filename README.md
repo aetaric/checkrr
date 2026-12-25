@@ -142,6 +142,7 @@ A few things also behave differently than they used to:
 * If ffprobe takes more than 30 seconds on a file, checkrr skips it and tries again next run. It used to count as a bad file.
 * Sonarr only searches for the episodes that were in the bad file now, not the entire series.
 * Files that ffmpeg can't open or mostly can't decode are now treated as bad. Older versions only logged an error for these, so checkrr may find (and replace) files it missed before.
+* checkrr now ignores ffmpeg's `non monotonically increasing dts to muxer` error. It only means a few frames share a timestamp, but older versions treated those files as bad and had your arr services replace them.
 * Files that fail an ffmpeg check are now checked again every run. Older versions stored the hash for these as if they had passed, so anything that failed before you upgraded will still be skipped. You can find those in the Bad Files table, or start with a new database if you'd rather have checkrr go through everything again.
 
 ## Building

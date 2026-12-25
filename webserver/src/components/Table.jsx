@@ -31,14 +31,14 @@ function formatRuntime(seconds) {
 
 const columns = [
   { field: 'id', headerName: 'ID', flex: 0.05, },
-  { field: 'date', headerName: 'Date Added', flex: 0.15},
-  { field: 'path', headerName: 'Path', flex: 1},
-  { field: 'ext', headerName: 'File Extension', flex: 0.15,},
-  { field: 'size', headerName: 'Size', type: 'number', flex: 0.13, valueFormatter: ({ value }) => formatSize(value)},
-  { field: 'runtime', headerName: 'Est. Runtime', type: 'number', flex: 0.13, valueFormatter: ({ value }) => formatRuntime(value)},
-  { field: 'reason', headerName: 'Reason', flex: 0.15},
-  { field: 'reacquire', headerName: 'Reacquired', flex: 0.15},
-  { field: 'service', headerName: 'Service', flex: 0.13},
+  { field: 'date', headerName: 'Date Added', flex: 0.15, minWidth: 120},
+  { field: 'path', headerName: 'Path', flex: 1, minWidth: 200},
+  { field: 'ext', headerName: 'File Extension', flex: 0.15, minWidth: 80},
+  { field: 'size', headerName: 'Size', type: 'number', flex: 0.13, minWidth: 100, valueFormatter: ({ value }) => formatSize(value)},
+  { field: 'runtime', headerName: 'Est. Runtime', type: 'number', flex: 0.13, minWidth: 130, valueFormatter: ({ value }) => formatRuntime(value)},
+  { field: 'reason', headerName: 'Reason', flex: 0.8, minWidth: 200},
+  { field: 'reacquire', headerName: 'Reacquired', flex: 0.15, minWidth: 120},
+  { field: 'service', headerName: 'Service', flex: 0.13, minWidth: 100},
 ];
 
 export default function DataTable() {
