@@ -4,6 +4,7 @@ import (
 	"github.com/aetaric/checkrr/logging"
 	"github.com/knadh/koanf/v2"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
+	"sync"
 )
 
 type Notification interface {
@@ -15,6 +16,7 @@ type Notifications struct {
 	config          *koanf.Koanf
 	Log             *logging.Log
 	Localizer       *i18n.Localizer
+	pending         *sync.WaitGroup
 }
 
 func (n Notifications) Notify(title string, description string, notifType string, path string) {
@@ -23,7 +25,17 @@ func (n Notifications) Notify(title string, description string, notifType string
 	}
 }
 
+// Wait for anything still being sent in the background. run-once exits right after the
+// run, so we would lose those otherwise.
+func (n *Notifications) Wait() {
+	if n.pending != nil {
+		n.pending.Wait()
+	}
+}
+
 func (n *Notifications) Connect() {
+	n.pending = &sync.WaitGroup{}
+
 	if len(n.config.Cut("discord").Keys()) != 0 {
 		discord := DiscordWebhook{Log: n.Log, Localizer: n.Localizer}
 		discord.FromConfig(*n.config.Cut("discord"))
@@ -89,7 +101,7 @@ func (n *Notifications) Connect() {
 	}
 
 	if len(n.config.Cut("splunk").Keys()) != 0 {
-		splunk := SplunkHEC{Log: n.Log, Localizer: n.Localizer}
+		splunk := SplunkHEC{Log: n.Log, Localizer: n.Localizer, pending: n.pending}
 		splunk.FromConfig(*n.config.Cut("splunk"))
 		splunkConnected := splunk.Connect()
 		if splunkConnected {

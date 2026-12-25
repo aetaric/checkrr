@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -21,6 +22,7 @@ type SplunkHEC struct {
 	AllowedNotifs []string
 	Log           *logging.Log
 	Localizer     *i18n.Localizer
+	pending       *sync.WaitGroup
 }
 
 type SplunkEventData struct {
@@ -71,13 +73,16 @@ func (d SplunkHEC) Notify(title string, description string, notifType string, pa
 			t := time.Now().Unix()
 			splunkeventdata := SplunkEventData{Type: notifType, Path: path, Title: title, Description: description}
 			splunkevent := SplunkEvent{Event: &splunkeventdata, Time: t, SourceType: "_json"}
+			d.pending.Add(1)
 			go func(splunkevent SplunkEvent) {
-				client := &http.Client{}
+				defer d.pending.Done()
+				client := &http.Client{Timeout: 10 * time.Second}
 				j, _ := json.Marshal(splunkevent)
 				var data = strings.NewReader(string(j))
 				req, err := http.NewRequest("POST", d.URL, data)
 				if err != nil {
 					log.Warn(err)
+					return
 				}
 				req.Header.Set("Authorization", fmt.Sprintf("Splunk %s", d.Token))
 				resp, err := client.Do(req)
