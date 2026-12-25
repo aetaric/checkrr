@@ -370,6 +370,11 @@ func (c *Checkrr) Run() {
 	c.notifications.Notify(title, desc, "endrun", "")
 	c.Stats.Stop()
 	c.Stats.Render()
+
+	// Splunk sends in the background, let it finish before we exit
+	c.notifications.Wait()
+	c.Stats.Wait()
+
 	if c.config.String("csvfile") != "" {
 		c.csv.Close()
 	}
@@ -727,6 +732,7 @@ func (c *Checkrr) checkFile(path string) {
 		}
 
 		fullCheck := c.ffMpegFull
+		suspect := false
 
 		// FFMPEG quick checks
 		if c.ffMpegQuick {
@@ -763,6 +769,7 @@ func (c *Checkrr) checkFile(path string) {
 				})
 				c.Logger.WithFields(log.Fields{"FFMPEG-quick": true}).Info(message)
 				fullCheck = true
+				suspect = true
 			} else if quick.whole {
 				// We already decoded the whole file. No sense in doing it twice
 				fullCheck = false
@@ -772,7 +779,7 @@ func (c *Checkrr) checkFile(path string) {
 		// FFMPEG full checks
 		if fullCheck {
 			c.Logger.WithFields(log.Fields{"FFMPEG-Full": true}).Debug("Running FFmpeg, Full")
-			out, err := c.ffmpegCheck(path, ffmpegWindow{})
+			out, decoded, err := c.ffmpegCheck(path, ffmpegWindow{measure: suspect})
 			if err != nil {
 				// ffmpeg itself failed (missing, killed, no gpu, etc), which says nothing about the
 				// file. no hash is stored, so it gets checked again next run
@@ -782,6 +789,13 @@ func (c *Checkrr) checkFile(path string) {
 			if out != "" {
 				c.deleteFile(path, out)
 				return
+			}
+			if suspect {
+				// ffmpeg is happy, but make sure there isn't a chunk of the file missing
+				if short := c.decodedShort(path, decoded); short != "" {
+					c.reportSuspect(path, short, decoded)
+					return
+				}
 			}
 		}
 
@@ -1216,15 +1230,16 @@ func (c *Checkrr) validateFFmpegDevice() {
 
 // ffmpegCheck decodes a file with ffmpeg and returns what is wrong with it, or "" if nothing
 // is. err means ffmpeg couldn't do the check at all, so the file should not be called bad.
-func (c *Checkrr) ffmpegCheck(path string, window ffmpegWindow) (string, error) {
-	reason, err := c.ffmpegDecode(path, window, c.ffMpegHwaccel)
+// it also returns how many seconds got decoded if the window asks for it.
+func (c *Checkrr) ffmpegCheck(path string, window ffmpegWindow) (string, float64, error) {
+	reason, decoded, err := c.ffmpegDecode(path, window, c.ffMpegHwaccel)
 	if err != nil || reason == "" || c.ffMpegHwaccel == "none" {
-		return reason, err
+		return reason, decoded, err
 	}
 
 	// gpu and driver problems look just like a corrupt file, and a bad file gets deleted.
 	// make sure software decoding agrees first
-	softReason, err := c.ffmpegDecode(path, window, "none")
+	softReason, decoded, err := c.ffmpegDecode(path, window, "none")
 	if err == nil && softReason == "" {
 		message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 			MessageID: "CheckFFmpegHwaccelMismatch",
@@ -1235,10 +1250,10 @@ func (c *Checkrr) ffmpegCheck(path string, window ffmpegWindow) (string, error) 
 		})
 		c.Logger.WithFields(log.Fields{"ffmpeg-hwaccel": c.ffMpegHwaccel}).Warn(message)
 	}
-	return softReason, err
+	return softReason, decoded, err
 }
 
-func (c *Checkrr) ffmpegDecode(path string, window ffmpegWindow, hwaccel string) (string, error) {
+func (c *Checkrr) ffmpegDecode(path string, window ffmpegWindow, hwaccel string) (string, float64, error) {
 	ctx := context.Background()
 	if window.seconds > 0 {
 		var cancel context.CancelFunc
@@ -1251,16 +1266,20 @@ func (c *Checkrr) ffmpegDecode(path string, window ffmpegWindow, hwaccel string)
 
 	var progress bytes.Buffer
 	reason, err := runFFmpeg(ctx, args, &progress)
-	// If we ran out of time it's just slow storage, not a file that got cut off
-	if err == nil && reason == "" && window.start > 0 && ctx.Err() == nil {
-		reason = c.decodedNothing(progress.String())
+	decoded := decodedSeconds(progress.String())
+	// If you seek past the end of a file that got cut off, ffmpeg decodes nothing and doesn't
+	// consider that an error. We do, unless we ran out of time. That's just slow storage.
+	if err == nil && reason == "" && window.start > 0 && decoded == 0 && ctx.Err() == nil {
+		reason = c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+			MessageID: "CheckFFmpegNothingDecoded",
+		})
 	}
-	return reason, err
+	return reason, decoded, err
 }
 
 func (c *Checkrr) buildFFmpegArgs(path string, window ffmpegWindow, hwaccel string) []string {
 	args := []string{"-v", "error"}
-	if window.start > 0 {
+	if window.measure {
 		args = append(args, "-progress", "pipe:1", "-nostats")
 	}
 

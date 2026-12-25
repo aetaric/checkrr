@@ -170,6 +170,10 @@ other = "suspected bad file at {{.Time}}: {{.Error}}"
 description = "ffmpeg had nothing to decode at a point where the file should still have data"
 other = "nothing to decode, the file may be cut off"
 
+[CheckFFmpegDecodedShort]
+description = "ffmpeg decoded the whole file without errors, but got a lot less than the runtime of the file"
+other = "only {{.Decoded}} of {{.Stated}} could be decoded"
+
 [CheckFFmpegHwaccelMismatch]
 description = "ffmpeg found a problem using hardware decoding, but software decoding was fine. Not treated as a bad file"
 other = "ffmpeg reported a problem with {{.Path}} using hardware decoding, but software decoding is fine. Not treating it as a bad file: {{.Error}}"
