@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/aetaric/checkrr/logging"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
@@ -35,8 +36,10 @@ func (c *CSV) Open() {
 }
 
 // Write adds a bad file. size is in bytes and runtime is in seconds; 0 means unknown and is left blank
-func (c *CSV) Write(path string, t string, size int64, runtime int64) {
-	c.fileWriter.Write([]string{path, t, blankIfZero(size), blankIfZero(runtime)})
+func (c *CSV) Write(path string, t string, size int64, runtime int64, reason string) {
+	// ffprobe can give us several lines. One is enough here
+	reason, _, _ = strings.Cut(strings.TrimSpace(reason), "\n")
+	c.fileWriter.Write([]string{path, t, blankIfZero(size), blankIfZero(runtime), strings.TrimSpace(reason)})
 	c.fileWriter.Flush()
 	c.Log.Debug("wrote csv entry")
 }

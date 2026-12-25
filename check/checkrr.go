@@ -66,6 +66,8 @@ type Checkrr struct {
 	ffMpegFull                bool
 	ffMpegQuick               bool
 	ffMpegQuickSeconds        int64
+	ffMpegQuickWindows        int64
+	ffMpegQuickConfirm        bool
 	ffMpegHwaccel             string
 	ffMpegHwaccelDevice       string
 	ffMpegHwaccelOutputFormat string
@@ -119,6 +121,8 @@ func (c *Checkrr) Run() {
 	c.ffMpegFull = c.config.Bool("ffmpeg-full")
 	c.ffMpegQuick = c.config.Bool("ffmpeg-quick")
 	c.ffMpegQuickSeconds = c.config.Int64("ffmpeg-quick-seconds")
+	c.ffMpegQuickWindows = c.config.Int64("ffmpeg-quick-windows")
+	c.ffMpegQuickConfirm = c.config.Bool("ffmpeg-quick-confirm")
 	c.ffMpegHwaccel = c.config.String("ffmpeg-hwaccel")
 	c.ffMpegHwaccelDevice = c.config.String("ffmpeg-hwaccel-device")
 	c.ffMpegHwaccelOutputFormat = c.config.String("ffmpeg-hwaccel-output-format")
@@ -722,6 +726,8 @@ func (c *Checkrr) checkFile(path string) {
 			buf, data = nil, nil
 		}
 
+		fullCheck := c.ffMpegFull
+
 		// FFMPEG quick checks
 		if c.ffMpegQuick {
 			message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
@@ -731,23 +737,42 @@ func (c *Checkrr) checkFile(path string) {
 				},
 			})
 			c.Logger.WithFields(log.Fields{"FFMPEG-quick": true}).Debug(message)
-			out, err := c.ffmpegCheck(path, true)
+			quick, err := c.quickCheck(path)
 			if err != nil {
 				// ffmpeg itself failed (missing, killed, no gpu, etc), which says nothing about the
 				// file. no hash is stored, so it gets checked again next run
 				c.Logger.WithFields(log.Fields{"FFMPEG-quick": true}).Error(err)
 				return
 			}
-			if out != "" {
-				c.deleteFile(path, out)
+			if quick.reason != "" && !quick.suspect {
+				c.deleteFile(path, quick.reason)
 				return
+			}
+			if quick.suspect {
+				if !fullCheck && !c.ffMpegQuickConfirm {
+					c.reportSuspect(path, quick.reason, quick.start)
+					return
+				}
+				message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+					MessageID: "CheckFFmpegConfirm",
+					TemplateData: map[string]interface{}{
+						"Time":  formatTimecode(quick.start),
+						"Path":  path,
+						"Error": quick.reason,
+					},
+				})
+				c.Logger.WithFields(log.Fields{"FFMPEG-quick": true}).Info(message)
+				fullCheck = true
+			} else if quick.whole {
+				// We already decoded the whole file. No sense in doing it twice
+				fullCheck = false
 			}
 		}
 
 		// FFMPEG full checks
-		if c.ffMpegFull {
+		if fullCheck {
 			c.Logger.WithFields(log.Fields{"FFMPEG-Full": true}).Debug("Running FFmpeg, Full")
-			out, err := c.ffmpegCheck(path, false)
+			out, err := c.ffmpegCheck(path, ffmpegWindow{})
 			if err != nil {
 				// ffmpeg itself failed (missing, killed, no gpu, etc), which says nothing about the
 				// file. no hash is stored, so it gets checked again next run
@@ -933,6 +958,43 @@ func (c *Checkrr) notifyProblem(path string, reason string, service string) {
 	c.notifications.Notify(title, desc, "problemdetected", path)
 }
 
+// reportSuspect records a file that might be bad. Seeking can make ffmpeg complain about
+// perfectly good files, so we never want to send these to an arr.
+func (c *Checkrr) reportSuspect(path string, problem string, start float64) {
+	timecode := formatTimecode(start)
+	message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+		MessageID: "CheckSuspectFile",
+		TemplateData: map[string]interface{}{
+			"Time":  timecode,
+			"Path":  path,
+			"Error": problem,
+		},
+	})
+	c.Logger.WithFields(log.Fields{"FFMPEG-quick": true}).Warn(message)
+
+	reason := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+		MessageID: "CheckSuspectReason",
+		TemplateData: map[string]interface{}{
+			"Time":  timecode,
+			"Error": problem,
+		},
+	})
+	c.recordBadFile(path, "unknown", reason, fileSize(path), probeRuntime(path))
+
+	title := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+		MessageID: "NotificationsProblemTitle",
+	})
+	desc := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
+		MessageID: "NotificationsSuspectDesc",
+		TemplateData: map[string]interface{}{
+			"Time":  timecode,
+			"Path":  path,
+			"Error": shortReason(problem),
+		},
+	})
+	c.notifications.Notify(title, desc, "problemdetected", path)
+}
+
 // ffprobeTimedOut logs a file ffprobe couldn't read in time. it isn't recorded as a bad
 // file or sent to an arr, and no hash is stored, so the next run checks it again
 func (c *Checkrr) ffprobeTimedOut(path string) {
@@ -1081,7 +1143,7 @@ func (c *Checkrr) recordBadFile(path string, fileType string, reason string, siz
 	}
 	if len(c.config.String("csvfile")) > 0 {
 		log.Debug("writing bad file to csv")
-		c.csv.Write(path, fileType, size, runtime)
+		c.csv.Write(path, fileType, size, runtime, reason)
 	}
 }
 
@@ -1154,15 +1216,15 @@ func (c *Checkrr) validateFFmpegDevice() {
 
 // ffmpegCheck decodes a file with ffmpeg and returns what is wrong with it, or "" if nothing
 // is. err means ffmpeg couldn't do the check at all, so the file should not be called bad.
-func (c *Checkrr) ffmpegCheck(path string, quick bool) (string, error) {
-	reason, err := c.ffmpegDecode(path, quick, c.ffMpegHwaccel)
+func (c *Checkrr) ffmpegCheck(path string, window ffmpegWindow) (string, error) {
+	reason, err := c.ffmpegDecode(path, window, c.ffMpegHwaccel)
 	if err != nil || reason == "" || c.ffMpegHwaccel == "none" {
 		return reason, err
 	}
 
 	// gpu and driver problems look just like a corrupt file, and a bad file gets deleted.
 	// make sure software decoding agrees first
-	softReason, err := c.ffmpegDecode(path, quick, "none")
+	softReason, err := c.ffmpegDecode(path, window, "none")
 	if err == nil && softReason == "" {
 		message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 			MessageID: "CheckFFmpegHwaccelMismatch",
@@ -1176,21 +1238,31 @@ func (c *Checkrr) ffmpegCheck(path string, quick bool) (string, error) {
 	return softReason, err
 }
 
-func (c *Checkrr) ffmpegDecode(path string, quick bool, hwaccel string) (string, error) {
+func (c *Checkrr) ffmpegDecode(path string, window ffmpegWindow, hwaccel string) (string, error) {
 	ctx := context.Background()
-	if quick {
+	if window.seconds > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(c.ffMpegQuickSeconds+10)*time.Second)
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(window.seconds+10)*time.Second)
 		defer cancel()
 	}
 
-	args := c.buildFFmpegArgs(path, quick, hwaccel)
+	args := c.buildFFmpegArgs(path, window, hwaccel)
 	c.Logger.WithFields(log.Fields{"args": args}).Debug("ffmpeg arguments")
-	return runFFmpeg(ctx, args)
+
+	var progress bytes.Buffer
+	reason, err := runFFmpeg(ctx, args, &progress)
+	// If we ran out of time it's just slow storage, not a file that got cut off
+	if err == nil && reason == "" && window.start > 0 && ctx.Err() == nil {
+		reason = c.decodedNothing(progress.String())
+	}
+	return reason, err
 }
 
-func (c *Checkrr) buildFFmpegArgs(path string, quick bool, hwaccel string) []string {
+func (c *Checkrr) buildFFmpegArgs(path string, window ffmpegWindow, hwaccel string) []string {
 	args := []string{"-v", "error"}
+	if window.start > 0 {
+		args = append(args, "-progress", "pipe:1", "-nostats")
+	}
 
 	if hwaccel != "none" {
 		args = append(args,
@@ -1203,8 +1275,11 @@ func (c *Checkrr) buildFFmpegArgs(path string, quick bool, hwaccel string) []str
 		}
 	}
 
-	if quick {
-		args = append(args, "-t", strconv.FormatInt(c.ffMpegQuickSeconds, 10))
+	if window.start > 0 {
+		args = append(args, "-ss", strconv.FormatFloat(window.start, 'f', 3, 64))
+	}
+	if window.seconds > 0 {
+		args = append(args, "-t", strconv.FormatInt(window.seconds, 10))
 	}
 
 	return append(args, "-i", path, "-f", "null", "-")
@@ -1220,9 +1295,9 @@ const (
 // runFFmpeg returns the first line ffmpeg printed. with -v error that means the file is
 // corrupt, and no output means it's fine. err is only set when ffmpeg failed for a reason
 // that isn't the file's fault.
-func runFFmpeg(ctx context.Context, args []string) (string, error) {
+func runFFmpeg(ctx context.Context, args []string, stdout io.Writer) (string, error) {
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
-	cmd.Stdout = io.Discard
+	cmd.Stdout = stdout
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 

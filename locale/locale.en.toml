@@ -154,6 +154,22 @@ other = "ffmpeg-hwaccel-device {{.Device}} is not a character device, falling ba
 description = "The hwaccel device could not be opened"
 other = "could not open ffmpeg-hwaccel-device {{.Device}}: {{.Error}}, falling back to ffmpeg-hwaccel=none"
 
+[CheckFFmpegConfirm]
+description = "A quick check window found a problem, so the whole file is getting decoded"
+other = "Possible problem at {{.Time}} in '{{.Path}}', decoding the whole file to make sure: {{.Error}}"
+
+[CheckSuspectFile]
+description = "A quick check window found a problem, but it was not confirmed with a full decode"
+other = "Suspected bad file at {{.Time}} in '{{.Path}}': {{.Error}}"
+
+[CheckSuspectReason]
+description = "Reason for a suspected bad file, used in the webui and csv next to the path"
+other = "suspected bad file at {{.Time}}: {{.Error}}"
+
+[CheckFFmpegNothingDecoded]
+description = "ffmpeg had nothing to decode at a point where the file should still have data"
+other = "nothing to decode, the file may be cut off"
+
 [CheckFFmpegHwaccelMismatch]
 description = "ffmpeg found a problem using hardware decoding, but software decoding was fine. Not treated as a bad file"
 other = "ffmpeg reported a problem with {{.Path}} using hardware decoding, but software decoding is fine. Not treating it as a bad file: {{.Error}}"
@@ -301,6 +317,10 @@ other = "{{.Path}} has a problem ({{.Reason}}) and was sent to {{.Service}} to b
 [NotificationsProblemDescNotHandled]
 description = "Notification for a file with a problem that no arr service handles, desc"
 other = "{{.Path}} has a problem ({{.Reason}}). No arr service manages this path, so it needs to be fixed by hand"
+
+[NotificationsSuspectDesc]
+description = "Notification for a suspected bad file that was only reported, desc"
+other = "{{.Path}} is a suspected bad file at {{.Time}} ({{.Error}}). It was not sent to an arr, check it by hand"
 
 [NotificationsProblemDescPermission]
 description = "Notification for a file or folder checkrr is not allowed to read, desc"

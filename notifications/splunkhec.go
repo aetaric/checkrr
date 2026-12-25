@@ -24,8 +24,10 @@ type SplunkHEC struct {
 }
 
 type SplunkEventData struct {
-	Type string `json:"type"`
-	Path string `json:"path,omitempty"`
+	Type        string `json:"type"`
+	Path        string `json:"path,omitempty"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 type SplunkEvent struct {
@@ -67,7 +69,7 @@ func (d SplunkHEC) Notify(title string, description string, notifType string, pa
 		}
 		if allowed {
 			t := time.Now().Unix()
-			splunkeventdata := SplunkEventData{Type: notifType, Path: path}
+			splunkeventdata := SplunkEventData{Type: notifType, Path: path, Title: title, Description: description}
 			splunkevent := SplunkEvent{Event: &splunkeventdata, Time: t, SourceType: "_json"}
 			go func(splunkevent SplunkEvent) {
 				client := &http.Client{}
