@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	influxdb2 "github.com/influxdata/influxdb-client-go/v2"
@@ -29,6 +30,7 @@ type Stats struct {
 	Log               logging.Log          `json:"-"`
 	splunk            Splunk               `json:"-"`
 	splunkConfigured  bool                 `json:"-"`
+	pending           sync.WaitGroup       `json:"-"`
 	SonarrSubmissions uint64               `json:"sonarrSubmissions"`
 	RadarrSubmissions uint64               `json:"radarrSubmissions"`
 	LidarrSubmissions uint64               `json:"lidarrSubmissions"`
@@ -189,6 +191,11 @@ func (s *Stats) Stop() {
 	}
 }
 
+// Wait for any stats still on their way to splunk
+func (s *Stats) Wait() {
+	s.pending.Wait()
+}
+
 func (s *Stats) Render() {
 	t := table.NewWriter()
 	t.SetOutputMirror(os.Stdout)
@@ -268,13 +275,16 @@ func (s *Stats) Write(field string, count uint64) {
 			SonarrSubmissions: s.SonarrSubmissions, RadarrSubmissions: s.RadarrSubmissions, LidarrSubmissions: s.LidarrSubmissions,
 			VideoFiles: s.VideoFiles, NonVideo: s.NonVideo, AudioFiles: s.AudioFiles, UnknownFileCount: s.UnknownFileCount}
 		splunkstats := SplunkStats{Event: "metric", Time: t, Fields: &splunkfields}
+		s.pending.Add(1)
 		go func(splunkstats SplunkStats) {
-			client := &http.Client{}
+			defer s.pending.Done()
+			client := &http.Client{Timeout: 10 * time.Second}
 			j, _ := json.Marshal(splunkstats)
 			var data = strings.NewReader(string(j))
 			req, err := http.NewRequest("POST", s.splunk.address, data)
 			if err != nil {
 				s.Log.Warn(err)
+				return
 			}
 			req.Header.Set("Authorization", fmt.Sprintf("Splunk %s", s.splunk.token))
 			resp, err := client.Do(req)
