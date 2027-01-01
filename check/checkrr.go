@@ -236,11 +236,22 @@ func (c *Checkrr) Run() {
 	for _, path := range c.config.Strings("checkpath") {
 		c.Logger.WithFields(log.Fields{"startup": true}).Debugf("Path: %v", path)
 
+		// load known bad files when auto pruning is enabled
+		var badFiles map[string]bool
+		if c.config.Bool("autoprune") {
+			var err error
+			badFiles, err = c.badFilesUnder(path)
+			if err != nil {
+				c.Logger.Warn(err)
+			}
+		}
+
 		err := filepath.WalkDir(path, func(path string, d os.DirEntry, err error) error {
 			if err != nil {
 				// a folder checkrr can't read. report it and skip it, returning the error
 				// would stop the walk and leave the rest of the library unchecked
 				if errors.Is(err, fs.ErrPermission) && d != nil {
+					badFiles = nil // skip pruning this partially-scanned root
 					c.reportPermissionProblem(path, err)
 					if d.IsDir() {
 						return filepath.SkipDir
@@ -284,14 +295,11 @@ func (c *Checkrr) Run() {
 				if !ignore {
 					c.Stats.FilesChecked++
 					c.Stats.Write("FilesChecked", c.Stats.FilesChecked)
-					var hash = []byte(nil)
+					var hash []byte
 
 					err := c.DB.View(func(tx *bolt.Tx) error {
 						b := tx.Bucket([]byte("Checkrr"))
-						v := b.Get([]byte(path))
-						if v != nil {
-							hash = v
-						}
+						hash = bytes.Clone(b.Get([]byte(path)))
 						return nil
 					})
 					if err != nil {
@@ -304,6 +312,7 @@ func (c *Checkrr) Run() {
 						c.Logger.Fatal(message)
 					}
 
+					var healthy bool
 					if hash == nil {
 						message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 							MessageID: "CheckDebugHashNotFound",
@@ -312,7 +321,7 @@ func (c *Checkrr) Run() {
 							},
 						})
 						c.Logger.WithFields(log.Fields{"DB Hash": "Not Found"}).Debug(message)
-						c.checkFile(path)
+						healthy = c.checkFile(path)
 					} else {
 						message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 							MessageID: "CheckDebugDBHash",
@@ -323,7 +332,7 @@ func (c *Checkrr) Run() {
 						c.Logger.WithFields(log.Fields{"DB Hash": "Found"}).Debug(message)
 
 						filehash := imohash.New()
-						sum, _ := filehash.SumFile(path)
+						sum, hashErr := filehash.SumFile(path)
 
 						message = c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 							MessageID: "CheckDebugFileHash",
@@ -333,16 +342,23 @@ func (c *Checkrr) Run() {
 						})
 						c.Logger.WithFields(log.Fields{"DB Hash": "Found", "File Hash": "Computed"}).Debug(message)
 
-						if hex.EncodeToString(sum[:]) != hex.EncodeToString(hash[:]) {
+						if hashErr != nil || !bytes.Equal(sum[:], hash) {
 							c.Logger.WithFields(log.Fields{"Hash Match": false}).Infof("\"%v\"", path)
 							c.Stats.HashMismatches++
 							c.Stats.Write("HashMismatches", c.Stats.HashMismatches)
-							c.checkFile(path)
+							healthy = c.checkFile(path)
 						} else {
 							c.Logger.WithFields(log.Fields{"Hash Match": true}).Infof("\"%v\"", path)
+							healthy = true
 							c.Stats.HashMatches++
 							c.Stats.Write("HashMatches", c.Stats.HashMatches)
 						}
+					}
+					if !healthy {
+						// preserve this failure even if file is removed during the scan
+						delete(badFiles, path)
+					} else if _, flagged := badFiles[path]; flagged {
+						badFiles[path] = true
 					}
 				} else {
 					c.Logger.WithFields(log.Fields{"Ignored": true}).Debugf("\"%s\"", path)
@@ -358,6 +374,10 @@ func (c *Checkrr) Run() {
 				},
 			})
 			c.Logger.WithFields(log.Fields{"path": path}).Error(message)
+		} else if len(badFiles) > 0 {
+			if err := c.pruneBadFiles(badFiles); err != nil {
+				c.Logger.WithFields(log.Fields{"path": path}).Warn(err)
+			}
 		}
 	}
 
@@ -471,7 +491,7 @@ func (c *Checkrr) connectNotifications() {
 	c.notifications.Notify(title, desc, "startrun", "")
 }
 
-func (c *Checkrr) checkFile(path string) {
+func (c *Checkrr) checkFile(path string) (healthy bool) {
 	ctx := context.Background()
 
 	// This seems like an insane number, but it's only 33KB and will allow detection of all file types via the filetype library
@@ -801,7 +821,11 @@ func (c *Checkrr) checkFile(path string) {
 
 		// File hashing
 		fileHash := imohash.New()
-		sum, _ := fileHash.SumFile(path)
+		sum, hashErr := fileHash.SumFile(path)
+		if hashErr != nil {
+			c.Logger.WithFields(log.Fields{"path": path}).Warn(hashErr)
+			return
+		}
 
 		message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 			MessageID: "CheckNewFileHash",
@@ -826,7 +850,7 @@ func (c *Checkrr) checkFile(path string) {
 			c.Logger.WithFields(log.Fields{"Format": formatLong, "Type": detectedFileType, "DB Update": "Failure"}).Warn(message)
 		}
 
-		return
+		return err == nil
 	} else if isOther {
 		message := c.Localizer.MustLocalize(&i18n.LocalizeConfig{
 			MessageID: "CheckInvalidFile",

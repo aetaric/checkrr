@@ -92,7 +92,7 @@ If you use `ffmpeg-quick-windows`, you may see files with the reason `suspected 
 
 If the reason says `nothing to decode, the file may be cut off`, it's probably an incomplete download. It can also happen when the runtime is wrong, like an mkv where the subtitles run longer than the video, so check it before you delete anything. ffmpeg doesn't always consider a cut off file to be an error, so `ffmpeg-quick-confirm` also compares how much it decoded to how long the audio and video say they are. If more than 5% is missing, you will see `only 1:00:00 of 2:00:00 could be decoded` and checkrr will only report it. Please note that some mp3 files don't store their real runtime, so those can show up here even if they're fine. Some file types (like avi) can also lose the original runtime when they get cut off, and checkrr has no way to notice those.
 
-Bad files get checked again every run until they pass. They also stay in the Bad Files table until you remove them, even if the file has since been replaced. Removing a row from the table does not delete the file.
+Entries stay in the Bad Files table until you remove them.Set `autoprune: true` to clear entries when a file is gone, passes the checks, or matches its last good hash. checkrr only cleans up paths it finishes scanning successfully. If it can't read a directory, it skips cleanup for that library root. Removing a row never deletes the file or changes the CSV file.
 
 ### What do the checks actually do?
 * magic number and mimetype: always on. Makes sure the file is something checkrr recognizes. This won't tell you if a video is corrupt halfway through.
