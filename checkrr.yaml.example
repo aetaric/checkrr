@@ -8,6 +8,7 @@ checkrr:
     - "/Music/"
   database: ./checkrr.db
   debug: true
+  autoprune: false # remove missing and healthy files from the Bad Files table after a successful scan
   csvfile: "./badfiles.csv"
   cron: "@daily"
   ignorehidden: true
